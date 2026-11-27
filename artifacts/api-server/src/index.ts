@@ -11,6 +11,7 @@ import { ensureCommissionSchema } from "./lib/commissionSchema";
 import { ensureOrgUserDisplayNameSchema } from "./lib/orgUserDisplayNameSchema";
 import { startAccountDeletionRecovery } from "./services/accountDeletion";
 import { ensureInboundLeadSchema } from "./lib/inboundLeadSchema";
+import { ensureExternalApiSchema } from "./lib/externalApiSchema";
 import { startInboundLeadRetention } from "./services/inboundLeadRetention";
 
 const rawPort = process.env["PORT"];
@@ -34,6 +35,7 @@ await ensureContactSchema();
 await ensureCommissionSchema();
 await ensureOrgUserDisplayNameSchema();
 await ensureInboundLeadSchema();
+await ensureExternalApiSchema();
 
 startWorkflowScheduler();
 startReportScheduler();

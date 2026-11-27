@@ -444,6 +444,8 @@ export const activities = pgTable("activities", {
   sentiment: text("sentiment"),
   keywords: text("keywords").array().default([]),
   attachments: jsonb("attachments").default([]),
+  /** Structured details from external integrations (e.g. Aegis Nexis calls). */
+  metadata: jsonb("metadata").default({}),
   createdByUserId: uuid("created_by_user_id").references(() => users.id, {
     onDelete: "set null",
   }),

@@ -4686,7 +4686,7 @@ export const ListApiTokensResponseItem = zod.object({
   "orgId": zod.string().uuid(),
   "name": zod.string(),
   "tokenPrefix": zod.string(),
-  "permissions": zod.array(zod.enum(['leads:write'])),
+  "permissions": zod.array(zod.enum(['leads:write', 'contacts:write', 'activities:write'])),
   "rateLimitPerMinute": zod.number().int(),
   "expiresAt": zod.coerce.date().nullable(),
   "lastUsedAt": zod.coerce.date().nullable(),
@@ -4710,7 +4710,7 @@ export const createApiTokenBodyRateLimitPerMinuteMax = 10000;
 
 export const CreateApiTokenBody = zod.object({
   "name": zod.string().min(1).max(createApiTokenBodyNameMax),
-  "permissions": zod.array(zod.enum(['leads:write'])).min(1),
+  "permissions": zod.array(zod.enum(['leads:write', 'contacts:write', 'activities:write'])).min(1),
   "rateLimitPerMinute": zod.number().int().min(1).max(createApiTokenBodyRateLimitPerMinuteMax).optional(),
   "expiresAt": zod.coerce.date().optional()
 })
@@ -4723,7 +4723,7 @@ export const CreateApiTokenResponse = zod.object({
   "orgId": zod.string().uuid(),
   "name": zod.string(),
   "tokenPrefix": zod.string(),
-  "permissions": zod.array(zod.enum(['leads:write'])),
+  "permissions": zod.array(zod.enum(['leads:write', 'contacts:write', 'activities:write'])),
   "rateLimitPerMinute": zod.number().int(),
   "expiresAt": zod.coerce.date().nullable(),
   "lastUsedAt": zod.coerce.date().nullable(),

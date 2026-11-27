@@ -19,7 +19,7 @@ router.get("/orgs/:orgId/api-tokens", ...gate, async (req, res) => {
   res.json(rows.map(({ tokenHash: _hash, ...token }) => token));
 });
 router.post("/orgs/:orgId/api-tokens", ...gate, async (req, res): Promise<void> => {
-  const parsed = z.object({ name: z.string().min(1).max(100), permissions: z.array(z.enum(["leads:write"])).min(1), rateLimitPerMinute: z.number().int().min(1).max(10000).optional(), expiresAt: z.string().datetime().optional() }).strict().safeParse(req.body);
+  const parsed = z.object({ name: z.string().min(1).max(100), permissions: z.array(z.enum(["leads:write", "contacts:write", "activities:write"])).min(1), rateLimitPerMinute: z.number().int().min(1).max(10000).optional(), expiresAt: z.string().datetime().optional() }).strict().safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message }); return; }
   const plaintext = `aegis_${randomBytes(32).toString("base64url")}`;
   const [token] = await db.insert(apiTokens).values({

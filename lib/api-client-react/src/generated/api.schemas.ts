@@ -2902,6 +2902,8 @@ export type ApiTokenCreateInputPermissionsItem = typeof ApiTokenCreateInputPermi
 
 export const ApiTokenCreateInputPermissionsItem = {
   'leads:write': 'leads:write',
+  'contacts:write': 'contacts:write',
+  'activities:write': 'activities:write',
 } as const;
 
 export interface ApiTokenCreateInput {
@@ -2925,6 +2927,8 @@ export type ApiTokenPermissionsItem = typeof ApiTokenPermissionsItem[keyof typeo
 
 export const ApiTokenPermissionsItem = {
   'leads:write': 'leads:write',
+  'contacts:write': 'contacts:write',
+  'activities:write': 'activities:write',
 } as const;
 
 export interface ApiToken {

@@ -255,6 +255,26 @@ export const apiTokenRateLimits = pgTable(
   (t) => [uniqueIndex("api_token_rate_window_uq").on(t.tokenId, t.windowStartedAt)],
 );
 
+/**
+ * Idempotency-Key replay records for public API writes, scoped per API token.
+ * statusCode is null while the first request is still being processed.
+ */
+export const apiIdempotencyKeys = pgTable(
+  "api_idempotency_keys",
+  {
+    tokenId: uuid("token_id").notNull().references(() => apiTokens.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: integer("status_code"),
+    responseBody: jsonb("response_body"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("api_idempotency_keys_pk").on(t.tokenId, t.key),
+    index("api_idempotency_keys_created_idx").on(t.createdAt),
+  ],
+);
+
 export const webhooks = pgTable(
   "webhooks",
   {

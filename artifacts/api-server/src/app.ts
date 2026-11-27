@@ -12,6 +12,7 @@ import {
 import router from "./routes";
 import { logger } from "./lib/logger";
 import inboundLeadsRouter from "./routes/inboundLeads";
+import externalApiRouter from "./routes/externalApi";
 
 const app: Express = express();
 
@@ -43,6 +44,7 @@ app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 
 app.use(cors({ credentials: true, origin: true }));
 app.use("/api/v1/inbound", inboundLeadsRouter);
+app.use("/api/v1", externalApiRouter);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

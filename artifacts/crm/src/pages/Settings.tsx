@@ -21,6 +21,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { getInitials, formatDate, getMemberDisplayName } from "@/lib/format";
 import { Building2, Users, Save, Trash2, Mail, ShieldCheck, Key, Webhook, ActivitySquare, LayoutTemplate, Plus, Copy, CheckCircle2, LogOut, Settings as SettingsIcon, Percent, Pencil } from "lucide-react";
@@ -32,6 +33,13 @@ import { format, formatDistanceToNow } from "date-fns";
 import { useWindowAuth } from "@/components/auth/WindowAuthProvider";
 import { belongsToAuthenticatedUser } from "@/lib/auth-scope";
 import CommissionSettingsSection from "@/components/commission/CommissionSettingsSection";
+
+type TokenPermission = "leads:write" | "contacts:write" | "activities:write";
+const TOKEN_PERMISSIONS: { value: TokenPermission; label: string }[] = [
+  { value: "contacts:write", label: "Create/update contacts" },
+  { value: "activities:write", label: "Log call activities" },
+  { value: "leads:write", label: "Create leads" },
+];
 
 
 const templateMeta: Record<string, { name: string; description: string; category: string }> = {
@@ -139,6 +147,7 @@ export default function Settings() {
 
   const [newTokenName, setNewTokenName] = useState("");
   const [newTokenOpen, setNewTokenOpen] = useState(false);
+  const [newTokenPermissions, setNewTokenPermissions] = useState<TokenPermission[]>(["contacts:write", "activities:write"]);
   const [createdTokenStr, setCreatedTokenStr] = useState<string | null>(null);
 
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
@@ -286,7 +295,7 @@ export default function Settings() {
     e.preventDefault();
     createToken.mutate({
       orgId: selectedOrgId!,
-      data: { name: newTokenName, permissions: ["leads:write"] }
+      data: { name: newTokenName, permissions: newTokenPermissions }
     }, {
       onSuccess: (data) => {
         setCreatedTokenStr(data.token);
@@ -657,15 +666,27 @@ export default function Settings() {
                     <DialogContent>
                       <DialogHeader>
                         <DialogTitle>Create API Token</DialogTitle>
-                        <DialogDescription>This token grants full access to your workspace data.</DialogDescription>
+                        <DialogDescription>The token can only perform the actions you select below. It is shown once and stored hashed.</DialogDescription>
                       </DialogHeader>
                       {!createdTokenStr ? (
                         <form onSubmit={handleCreateToken} className="space-y-4 mt-4">
                           <div className="space-y-2">
                             <Label>Token Name</Label>
-                            <Input required value={newTokenName} onChange={e => setNewTokenName(e.target.value)} placeholder="e.g. Zapier Integration" className="bg-background" />
+                            <Input required value={newTokenName} onChange={e => setNewTokenName(e.target.value)} placeholder="e.g. Aegis Nexis" className="bg-background" />
                           </div>
-                          <Button type="submit" className="w-full font-display">Generate Token</Button>
+                          <div className="space-y-2">
+                            <Label>Permissions</Label>
+                            {TOKEN_PERMISSIONS.map((p) => (
+                              <label key={p.value} className="flex items-center gap-2 text-sm cursor-pointer">
+                                <Checkbox
+                                  checked={newTokenPermissions.includes(p.value)}
+                                  onCheckedChange={(checked) => setNewTokenPermissions((prev) => checked ? [...prev, p.value] : prev.filter((v) => v !== p.value))}
+                                />
+                                {p.label}
+                              </label>
+                            ))}
+                          </div>
+                          <Button type="submit" className="w-full font-display" disabled={newTokenPermissions.length === 0 || createToken.isPending}>Generate Token</Button>
                         </form>
                       ) : (
                         <div className="space-y-4 mt-4">
@@ -676,7 +697,7 @@ export default function Settings() {
                               <Button variant="outline" size="icon" onClick={() => { navigator.clipboard.writeText(createdTokenStr); toast({title: "Copied!"}); }}><Copy className="w-4 h-4" /></Button>
                             </div>
                           </div>
-                          <Button className="w-full" onClick={() => { setNewTokenOpen(false); setCreatedTokenStr(null); setNewTokenName(""); }}>Done</Button>
+                          <Button className="w-full" onClick={() => { setNewTokenOpen(false); setCreatedTokenStr(null); setNewTokenName(""); setNewTokenPermissions(["contacts:write", "activities:write"]); }}>Done</Button>
                         </div>
                       )}
                     </DialogContent>
@@ -687,6 +708,7 @@ export default function Settings() {
                     <TableHeader>
                       <TableRow className="border-border/50 hover:bg-transparent">
                         <TableHead>Name</TableHead>
+                        <TableHead>Permissions</TableHead>
                         <TableHead>Created</TableHead>
                         <TableHead>Last Used</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
@@ -695,15 +717,17 @@ export default function Settings() {
                     <TableBody>
                       {(!tokens || tokens.length === 0) ? (
                         <TableRow className="hover:bg-transparent">
-                          <TableCell colSpan={4} className="text-center text-muted-foreground py-6 text-sm">No API tokens generated.</TableCell>
+                          <TableCell colSpan={5} className="text-center text-muted-foreground py-6 text-sm">No API tokens generated.</TableCell>
                         </TableRow>
                       ) : tokens.map((token) => (
                         <TableRow key={token.id} className="border-border/50 hover:bg-card/50">
-                          <TableCell className="font-medium text-sm">{token.name}</TableCell>
+                          <TableCell className="font-medium text-sm">{token.name}<div className="text-xs text-muted-foreground font-mono">{token.tokenPrefix}…</div></TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{token.permissions.map((p) => TOKEN_PERMISSIONS.find((o) => o.value === p)?.label ?? p).join(", ")}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{formatDate(token.createdAt)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{token.lastUsedAt ? formatDistanceToNow(new Date(token.lastUsedAt), {addSuffix: true}) : 'Never'}</TableCell>
                           <TableCell className="text-right">
-                            <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => revokeToken.mutate({orgId: selectedOrgId!, tokenId: token.id}, { onSuccess: () => { toast({title: "Token revoked"}); queryClient.invalidateQueries({ queryKey: getListApiTokensQueryKey(selectedOrgId!) }); } })}>Revoke</Button>
+                            {token.revokedAt ? <Badge variant="outline" className="text-muted-foreground">Revoked</Badge> :
+                            <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => revokeToken.mutate({orgId: selectedOrgId!, tokenId: token.id}, { onSuccess: () => { toast({title: "Token revoked"}); queryClient.invalidateQueries({ queryKey: getListApiTokensQueryKey(selectedOrgId!) }); } })}>Revoke</Button>}
                           </TableCell>
                         </TableRow>
                       ))}

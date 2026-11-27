@@ -20,7 +20,7 @@ export async function requireApiToken(req: Request, res: Response, next: NextFun
   const authorization = req.get("authorization");
   const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!token || token.length > 512) {
-    res.status(401).json({ error: "A bearer API token is required" });
+    res.status(401).json({ error: "A bearer API token is required", code: "missing_api_key" });
     return;
   }
   const now = new Date();
@@ -30,7 +30,7 @@ export async function requireApiToken(req: Request, res: Response, next: NextFun
     or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, now)),
   ));
   if (!apiToken) {
-    res.status(401).json({ error: "Invalid, expired, or revoked API token" });
+    res.status(401).json({ error: "Invalid, expired, or revoked API token", code: "invalid_api_key" });
     return;
   }
   const windowStartedAt = new Date(now);
@@ -44,8 +44,12 @@ export async function requireApiToken(req: Request, res: Response, next: NextFun
     returning request_count
   `);
   const count = Number((result.rows[0] as { request_count?: number } | undefined)?.request_count ?? 0);
+  res.set({
+    "X-RateLimit-Limit": String(apiToken.rateLimitPerMinute),
+    "X-RateLimit-Remaining": String(Math.max(0, apiToken.rateLimitPerMinute - count)),
+  });
   if (count > apiToken.rateLimitPerMinute) {
-    res.status(429).set("Retry-After", String(60 - now.getUTCSeconds())).json({ error: "API token rate limit exceeded" });
+    res.status(429).set("Retry-After", String(60 - now.getUTCSeconds())).json({ error: "API token rate limit exceeded", code: "rate_limited" });
     return;
   }
   await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, apiToken.id));

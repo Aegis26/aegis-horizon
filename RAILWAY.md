@@ -62,6 +62,13 @@ Do **not** run the general `db:push` command below just for Lead Radar.
 See `docs/inbound-leads.md` for the exact startup path, configuration,
 organization UUID lookup SQL, and automatic 90-day request-log retention.
 
+### External API (Aegis Nexis) additive migration
+
+The `/api/v1/contacts/upsert` and `/api/v1/activities` endpoints need the
+`api_idempotency_keys` table and an `activities.metadata` column. Both are
+created automatically by the API startup migration before it accepts requests;
+no manual command is needed. See `API_DOCS.md` for the API itself.
+
 ### Initial database setup
 
 Add a Railway PostgreSQL service and reference its `DATABASE_URL` from the web

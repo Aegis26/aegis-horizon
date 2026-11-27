@@ -15,3 +15,4 @@
 - [Member display names](member-display-names.md) — Owner-managed names are workspace-specific, never global identity edits.
 - [API test bundling](api-integration-test-bundling.md) — full-app tests need ESM and external logging/Stripe packages, not standalone CommonJS bundles.
 - [Lead Radar policy](inbound-leads-policy.md) — server-configured Aegis organization only; unassigned management-only leads; future hashed per-org keys are out of scope.
+- [External API for Nexis](external-api-nexis.md) — /api/v1 uses per-org api_tokens with scoped permissions; phone-first matching; external_id + Idempotency-Key dedupe.

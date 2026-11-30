@@ -9,6 +9,7 @@ import { AccountDetail, useUpdateAccount } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/hooks/use-toast";
 import { getGetAccountQueryKey, getListAccountsQueryKey } from "@workspace/api-client-react";
+import { TransferOwnerField } from "@/components/owner/TransferOwnerField";
 
 const profileSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -68,8 +69,31 @@ export function ProfileTab({ account, orgId }: { account: AccountDetail, orgId: 
     });
   };
 
+  const transferOwner = (ownerUserId: string | null) => {
+    updateAccount.mutate({ orgId, accountId: account.id, data: { ownerUserId } }, {
+      onSuccess: () => {
+        toast({ title: "Account transferred" });
+        queryClient.invalidateQueries({ queryKey: getGetAccountQueryKey(orgId, account.id) });
+        queryClient.invalidateQueries({ queryKey: getListAccountsQueryKey(orgId) });
+      },
+      onError: (err) => {
+        toast({ title: "Failed to transfer account", description: err.message, variant: "destructive" });
+      },
+    });
+  };
+
   return (
     <Form {...form}>
+      <div className="max-w-3xl mb-6 rounded border border-primary/20 p-4">
+        <TransferOwnerField
+          orgId={orgId}
+          label="Account owner"
+          currentOwnerId={account.ownerUserId}
+          pending={updateAccount.isPending}
+          onTransfer={transferOwner}
+          testId="account-owner"
+        />
+      </div>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 max-w-3xl">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="space-y-4">

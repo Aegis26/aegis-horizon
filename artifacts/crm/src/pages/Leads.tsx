@@ -28,6 +28,7 @@ import { formatDate, formatPredictionPercentage } from "@/lib/format";
 import { useOfflineLeads } from "@/hooks/use-offline-leads";
 import { subscribeToLeadQueue } from "@/lib/offline-leads";
 import { useWindowAuth } from "@/components/auth/WindowAuthProvider";
+import { TransferOwnerField } from "@/components/owner/TransferOwnerField";
 
 const STATUS_COLORS: Record<string, string> = {
   new: "border-primary/40 text-primary",
@@ -379,6 +380,17 @@ export default function Leads() {
           orgId={orgId}
           lead={editLead}
           pending={updateLead.isPending}
+          onTransfer={(assignedToUserId) => {
+            if (!editLead) return;
+            updateLead.mutate({ orgId, leadId: editLead.id, data: { assignedToUserId } }, {
+              onSuccess: (updated) => {
+                setEditLead(updated);
+                invalidateLeads();
+                toast({ title: "Lead transferred", description: `Now assigned to ${updated.assignedToName ?? "no one"}.` });
+              },
+              onError: onError("Could not transfer lead"),
+            });
+          }}
           onClose={() => { setCreateOpen(false); setEditLead(null); }}
           onSave={(data) => {
             const opts = {
@@ -417,10 +429,11 @@ export default function Leads() {
   );
 }
 
-function LeadFormDialog({ orgId, lead, onClose, onSave, pending }: {
+function LeadFormDialog({ orgId, lead, onClose, onSave, onTransfer, pending }: {
   orgId: string;
   lead: Lead | null;
   onClose: () => void;
+  onTransfer: (assignedToUserId: string | null) => void;
   onSave: (data: Record<string, unknown>) => void;
   pending: boolean;
 }) {
@@ -457,6 +470,18 @@ function LeadFormDialog({ orgId, lead, onClose, onSave, pending }: {
             {lead.leadRadar.source_url && /^https?:\/\//i.test(lead.leadRadar.source_url) && <a className="text-sm text-primary underline" href={lead.leadRadar.source_url} target="_blank" rel="noopener noreferrer">Open source</a>}
             <p className="whitespace-pre-wrap border-t pt-2 text-xs text-muted-foreground">{lead.leadRadar.note}</p>
           </section>
+        )}
+        {lead && (
+          <div className="rounded border border-primary/20 p-3">
+            <TransferOwnerField
+              orgId={orgId}
+              label="Assigned to"
+              currentOwnerId={lead.assignedToUserId}
+              pending={pending}
+              onTransfer={onTransfer}
+              testId="lead-owner"
+            />
+          </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2"><Label>First name</Label><Input value={form.firstName} onChange={set("firstName")} /></div>

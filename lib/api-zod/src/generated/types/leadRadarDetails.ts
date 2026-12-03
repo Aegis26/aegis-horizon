@@ -16,6 +16,9 @@ export interface LeadRadarDetails {
   /** @nullable */
   source_url?: string | null;
   /** @nullable */
+  contact_source_url?: string | null;
+  provenance?: string[];
+  /** @nullable */
   suggested_offer?: string | null;
   detected_at: string;
   note: string;

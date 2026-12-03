@@ -13,6 +13,7 @@ import { startAccountDeletionRecovery } from "./services/accountDeletion";
 import { ensureInboundLeadSchema } from "./lib/inboundLeadSchema";
 import { ensureExternalApiSchema } from "./lib/externalApiSchema";
 import { startInboundLeadRetention } from "./services/inboundLeadRetention";
+import { runLeadRadarDataFixes } from "./services/leadRadarDataFixes";
 
 const rawPort = process.env["PORT"];
 
@@ -36,6 +37,7 @@ await ensureCommissionSchema();
 await ensureOrgUserDisplayNameSchema();
 await ensureInboundLeadSchema();
 await ensureExternalApiSchema();
+await runLeadRadarDataFixes();
 
 startWorkflowScheduler();
 startReportScheduler();

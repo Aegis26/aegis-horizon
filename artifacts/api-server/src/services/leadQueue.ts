@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, leads, accounts, contacts, orgUsers, users, auditEvents, activities, tasks, type Lead } from "@workspace/db";
 import { appendAuditEvent } from "./audit";
 import { websiteDomain } from "./inboundLeads";
+import { GENERAL_CONTACT, GENERAL_CONTACT_KIND, splitPersonName } from "./radarContacts";
 import type { InboundLeadInput, LeadQueueAction, LeadQueueResult } from "@workspace/api-zod";
 
 type QueueState = {
@@ -135,13 +136,17 @@ async function linkEntities(tx: Tx, lead: Lead, assigneeId: string) {
   }
   let contactId: string | null = null;
   if (radar.contact_name || radar.contact_email || radar.contact_phone) {
-    const [firstName, ...rest] = (radar.contact_name?.trim() || radar.company_name).split(/\s+/);
-    const lastName = rest.join(" ");
+    // No verified person: a labelled general business contact, never a fake
+    // person split out of the company name.
+    const general = !radar.contact_name?.trim();
+    const {firstName, lastName} = general ? GENERAL_CONTACT : splitPersonName(radar.contact_name!);
     const contactRows = await tx.select().from(contacts).where(and(
       eq(contacts.orgId, lead.orgId), eq(contacts.accountId, account.id), eq(contacts.isActive, true),
     ));
     const matched = contactRows.find(c => radar.contact_email ? c.email?.toLowerCase() === radar.contact_email.toLowerCase()
-      : radar.contact_phone ? c.phone === radar.contact_phone : c.firstName === firstName && c.lastName === lastName);
+      : radar.contact_phone ? c.phone === radar.contact_phone
+        : general ? (c.metadata as {contactKind?: string} | null)?.contactKind === GENERAL_CONTACT_KIND
+        : c.firstName === firstName && c.lastName === lastName);
     if (matched) {
       contactId = matched.id;
       const marker = (matched.metadata as {leadQueueProvisionedFor?: string} | null)?.leadQueueProvisionedFor;
@@ -162,7 +167,9 @@ async function linkEntities(tx: Tx, lead: Lead, assigneeId: string) {
       const [contact] = await tx.insert(contacts).values({
         orgId: lead.orgId, accountId: account.id, firstName, lastName, email: radar.contact_email,
         phone: radar.contact_phone, ownerUserId: assigneeId, createdByUserId: assigneeId,
-        metadata: {leadRadar: radar, leadQueueProvisionedFor:lead.id},
+        ...(general ? {title: GENERAL_CONTACT.title} : {}),
+        metadata: {leadRadar: radar, leadQueueProvisionedFor:lead.id, source: "Lead Radar",
+          ...(general ? {contactKind: GENERAL_CONTACT_KIND} : {})},
       }).returning();
       contactId = contact.id;
     }

@@ -2104,6 +2104,8 @@ export const ingestInboundLeadBodySourceMax = 200;
 
 export const ingestInboundLeadBodySourceUrlMax = 2000;
 
+export const ingestInboundLeadBodyContactSourceUrlMax = 2000;
+
 export const ingestInboundLeadBodySignalSummaryMax = 4000;
 
 export const ingestInboundLeadBodyScoreMax = 10;
@@ -2130,6 +2132,7 @@ export const IngestInboundLeadBody = zod.object({
   "contact_phone": zod.string().max(ingestInboundLeadBodyContactPhoneMax).optional(),
   "source": zod.string().min(1).max(ingestInboundLeadBodySourceMax),
   "source_url": zod.string().url().max(ingestInboundLeadBodySourceUrlMax).optional(),
+  "contact_source_url": zod.string().url().max(ingestInboundLeadBodyContactSourceUrlMax).optional().describe('Page where the contact details were verified. Provenance only; keep citations out of talking_points.'),
   "signal_summary": zod.string().min(1).max(ingestInboundLeadBodySignalSummaryMax),
   "score": zod.number().int().min(1).max(ingestInboundLeadBodyScoreMax),
   "suggested_offer": zod.string().max(ingestInboundLeadBodySuggestedOfferMax).optional(),
@@ -2178,6 +2181,8 @@ export const listLeadQueueResponseItemsItemRadarSourceMax = 200;
 
 export const listLeadQueueResponseItemsItemRadarSourceUrlMax = 2000;
 
+export const listLeadQueueResponseItemsItemRadarContactSourceUrlMax = 2000;
+
 export const listLeadQueueResponseItemsItemRadarSignalSummaryMax = 4000;
 
 export const listLeadQueueResponseItemsItemRadarScoreMax = 10;
@@ -2215,6 +2220,7 @@ export const ListLeadQueueResponse = zod.object({
   "contact_phone": zod.string().max(listLeadQueueResponseItemsItemRadarContactPhoneMax).optional(),
   "source": zod.string().min(1).max(listLeadQueueResponseItemsItemRadarSourceMax),
   "source_url": zod.string().url().max(listLeadQueueResponseItemsItemRadarSourceUrlMax).optional(),
+  "contact_source_url": zod.string().url().max(listLeadQueueResponseItemsItemRadarContactSourceUrlMax).optional().describe('Page where the contact details were verified. Provenance only; keep citations out of talking_points.'),
   "signal_summary": zod.string().min(1).max(listLeadQueueResponseItemsItemRadarSignalSummaryMax),
   "score": zod.number().int().min(1).max(listLeadQueueResponseItemsItemRadarScoreMax),
   "suggested_offer": zod.string().max(listLeadQueueResponseItemsItemRadarSuggestedOfferMax).optional(),
@@ -2275,6 +2281,8 @@ export const ListLeadsResponseItem = zod.object({
   "talking_points": zod.array(zod.string()),
   "source": zod.string(),
   "source_url": zod.string().nullish(),
+  "contact_source_url": zod.string().nullish(),
+  "provenance": zod.array(zod.string()).optional(),
   "suggested_offer": zod.string().nullish(),
   "detected_at": zod.string(),
   "note": zod.string()
@@ -2348,6 +2356,8 @@ export const CreateLeadResponse = zod.object({
   "talking_points": zod.array(zod.string()),
   "source": zod.string(),
   "source_url": zod.string().nullish(),
+  "contact_source_url": zod.string().nullish(),
+  "provenance": zod.array(zod.string()).optional(),
   "suggested_offer": zod.string().nullish(),
   "detected_at": zod.string(),
   "note": zod.string()
@@ -2426,6 +2436,8 @@ export const UpdateLeadResponse = zod.object({
   "talking_points": zod.array(zod.string()),
   "source": zod.string(),
   "source_url": zod.string().nullish(),
+  "contact_source_url": zod.string().nullish(),
+  "provenance": zod.array(zod.string()).optional(),
   "suggested_offer": zod.string().nullish(),
   "detected_at": zod.string(),
   "note": zod.string()

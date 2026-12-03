@@ -3676,6 +3676,11 @@ components:
         contact_phone: { type: string, maxLength: 80 }
         source: { type: string, minLength: 1, maxLength: 200 }
         source_url: { type: string, format: uri, maxLength: 2000 }
+        contact_source_url:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: Page where the contact details were verified. Provenance only; keep citations out of talking_points.
         signal_summary: { type: string, minLength: 1, maxLength: 4000 }
         score: { type: integer, minimum: 1, maximum: 10 }
         suggested_offer: { type: string, maxLength: 2000 }
@@ -3767,6 +3772,8 @@ components:
         talking_points: { type: array, items: { type: string } }
         source: { type: string }
         source_url: { type: ["string", "null"] }
+        contact_source_url: { type: ["string", "null"] }
+        provenance: { type: array, items: { type: string } }
         suggested_offer: { type: ["string", "null"] }
         detected_at: { type: string }
         note: { type: string }

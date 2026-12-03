@@ -2,7 +2,23 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import test from "node:test";
-import { websiteDomain, inboundLeadInput } from "../services/inboundLeads";
+import { websiteDomain, inboundLeadInput, separateProvenance } from "../services/inboundLeads";
+import { cleanRadarNote } from "../services/leadRadarDataFixes";
+
+test("Radar provenance stays out of talking points and notes keep user text", () => {
+  const { talking_points, provenance } = separateProvenance([
+    "Ask about their patient portal security.",
+    "Source: https://example.invalid/listing",
+    "https://example.invalid/contact",
+    "Verified contact via the practice website.",
+    "Per the Texas AG report, 455 patients were affected.",
+  ]);
+  assert.deepEqual(talking_points, ["Ask about their patient portal security.", "Per the Texas AG report, 455 patients were affected."]);
+  assert.equal(provenance.length, 3);
+  const cleaned = cleanRadarNote("Created by Lead Radar from x\nSummary text.\nhttps://a.invalid/1\nSource: https://a.invalid/2\nCalled them, ask for Dr. Lee (see https://a.invalid/3)");
+  assert.equal(cleaned.note, "Created by Lead Radar from x\nSummary text.\nCalled them, ask for Dr. Lee (see https://a.invalid/3)");
+  assert.deepEqual(cleaned.moved, ["https://a.invalid/1", "Source: https://a.invalid/2"]);
+});
 
 test("Radar validates URLs and non-coercing field types", () => {
   assert.equal(websiteDomain("https://www.Example.com/path"), "example.com");
@@ -215,7 +231,9 @@ test("Re-sent Radar leads fill gaps on the lead and its claimed Account without 
     const first = await post(unclaimed);
     assert.equal(first.status, 201);
     let lead = await leadRow(first.body.lead_id);
-    assert.equal(lead.first_name, "Enrich");
+    // No person: the company name stays whole, never split into a fake person.
+    assert.equal(lead.first_name, "Enrich Co");
+    assert.equal(lead.last_name, "(main office)");
     assert.equal(lead.email, null);
     const resent = await post({ ...unclaimed, contact_name: "Dana Smith", contact_email: "dana@enrich.invalid",
       contact_phone: "+1 512 555 0100", website: "https://enrich.invalid", city: "Austin", state: "TX" });
@@ -263,11 +281,21 @@ test("Re-sent Radar leads fill gaps on the lead and its claimed Account without 
     assert.equal(ann.phone, "512-555-0102");
     assert.equal((await notes(accountId)).length, 2);
 
-    // Company-only phone goes to the Account's main phone, not a nameless Contact.
+    // Company-only phone: Account main phone plus one labelled general contact.
     await post({ ...claimedPayload, contact_name: undefined, contact_email: undefined, contact_phone: "512-555-0199" });
     assert.equal((await pool.query("SELECT phone FROM accounts WHERE id=$1", [accountId])).rows[0].phone, "512-555-0199");
-    assert.equal((await contactRows(accountId)).length, 2);
+    contacts = await contactRows(accountId);
+    assert.equal(contacts.length, 3);
+    const office = contacts.find((c) => c.metadata.contactKind === "general_office");
+    assert.equal(`${office.first_name} ${office.last_name}`, "Main Office");
+    assert.equal(office.phone, "512-555-0199");
     assert.equal((await notes(accountId)).length, 3);
+    // A name-less business email reuses that same general contact (no duplicate).
+    await post({ ...claimedPayload, contact_name: undefined, contact_email: "hello@claimed.invalid", contact_phone: undefined });
+    contacts = await contactRows(accountId);
+    assert.equal(contacts.length, 3);
+    assert.equal(contacts.find((c) => c.id === office.id).email, "hello@claimed.invalid");
+    assert.equal((await notes(accountId)).length, 4);
 
     // 4. User-edited values are preserved everywhere; no-op sends add no note.
     await pool.query("UPDATE contacts SET phone='USER PHONE' WHERE id=$1", [ann.id]);
@@ -281,13 +309,32 @@ test("Re-sent Radar leads fill gaps on the lead and its claimed Account without 
     assert.equal(lead.email, "user@edited.invalid");
     assert.equal(lead.first_name, "Edited");
     assert.equal(lead.phone, "USER LEAD");
-    assert.equal((await notes(accountId)).length, 3);
+    assert.equal((await notes(accountId)).length, 4);
     // Unclaimed lead edited by a user keeps its name even when Radar later sends one.
     await pool.query("UPDATE leads SET first_name='Typed', last_name='Name', state='CA' WHERE id=$1", [first.body.lead_id]);
     await post({ ...unclaimed, contact_name: "Other Person", state: "NY" });
     lead = await leadRow(first.body.lead_id);
     assert.equal(lead.first_name, "Typed");
     assert.equal(lead.state, "CA");
+
+    // Assigned lead with no stored link: the same-org Account matching its
+    // website domain is used; nothing new is created besides the contact.
+    const fallbackAccount = randomUUID();
+    await pool.query("INSERT INTO accounts (id,org_id,name,website) VALUES ($1,$2,'Fallback Clinic','https://www.fallback.invalid/')", [fallbackAccount, orgId]);
+    const fallbackPayload = { ...base, external_id: `enrich-${randomUUID()}`, company_name: "Fallback Clinic PLLC",
+      website: "http://www.fallback.invalid/", contact_email: "hello@fallback.invalid", contact_phone: "+12105550123" };
+    const fb = await post(fallbackPayload);
+    await pool.query("UPDATE leads SET status='working', assigned_to_user_id=$2 WHERE id=$1", [fb.body.lead_id, repId]);
+    const accountsBefore = Number((await pool.query("SELECT count(*) FROM accounts WHERE org_id=$1", [orgId])).rows[0].count);
+    await post(fallbackPayload);
+    const fbContacts = await contactRows(fallbackAccount);
+    assert.equal(fbContacts.length, 1);
+    assert.equal(fbContacts[0].metadata.contactKind, "general_office");
+    assert.equal(fbContacts[0].email, "hello@fallback.invalid");
+    assert.equal(fbContacts[0].phone, "+12105550123");
+    assert.equal(Number((await pool.query("SELECT count(*) FROM accounts WHERE org_id=$1", [orgId])).rows[0].count), accountsBefore);
+    await post(fallbackPayload);
+    assert.equal((await contactRows(fallbackAccount)).length, 1);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     server.closeAllConnections();

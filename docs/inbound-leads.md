@@ -134,15 +134,27 @@ URLs are stored, never fetched by this endpoint.
   `website`, `city` and contact fields. Values already present, including user
   edits, are never overwritten. Assignment, stage, links and the original
   creation note are preserved. A soft-deleted lead is updated but not resurrected.
-- If the lead is linked to an Account (claimed, or qualified into an opportunity
-  on an Account) and the payload has a person (name or email), a matching active
-  Contact on that Account (email, then phone digits, then exact name) gets only
-  its empty email/phone filled; otherwise a new Contact is created, owned by the
-  Account owner, with `metadata.source = "Lead Radar"` and provenance
-  (`external_id`, Radar source, source URL, received time). A phone with no
-  person fills the Account's main phone only when it is empty. Any change adds a
-  "Contact info added by Lead Radar" note to the Account timeline. These
-  automated updates do not count as rep work for queue-return eligibility.
+- If the lead is linked to an Account (stored queue link, converted
+  opportunity's Account, or for a claimed/assigned lead the same-org Account
+  matching its website domain or exact company name) the payload's structured
+  `contact_name`, `contact_email`, `contact_phone`, `website`, `city` and
+  `state` are applied to that Account. Talking points are never parsed for
+  contact data. Contacts are de-duplicated within the Account (email, phone
+  digits, exact name, then the Account's general contact) and only empty fields
+  are filled. New Contacts are owned by the Account owner and tagged
+  `metadata.source = "Lead Radar"` with provenance.
+- Without a person's name, details go to one labelled general business contact
+  ("Main Office", title "General business contact",
+  `metadata.contactKind = "general_office"`), and a phone also fills an empty
+  Account main phone. The company name is never split into a fake person; new
+  name-less leads use the whole company name with last name `(main office)`.
+- Any change adds a "Contact info added by Lead Radar" note to the Account
+  timeline. These automated updates do not count as rep work for queue return.
+- Provenance is kept apart from sales copy: talking points that are source
+  citations or verification notes (e.g. `Source: <url>`, a bare URL, `Verified
+  ...`) are stored in `leadRadar.provenance` and shown under Provenance in the
+  lead dialog. Radar should send the page where contact details were verified
+  as the optional `contact_source_url` field instead of in talking points.
 - No auto-routing, rule scoring, email, automation or enrichment side effects
   are triggered during intake.
 - Queue page, dashboard card and sidebar count refresh every 15 seconds, and all

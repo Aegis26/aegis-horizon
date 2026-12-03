@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { db, accounts, activities, contacts, leads, opportunities, inboundLeadLog, type Lead } from "@workspace/db";
+import { db, accounts, leads, opportunities, inboundLeadLog, type Lead } from "@workspace/db";
+import { syncRadarContactToAccount, type RadarContactFields, type RadarContactSyncReport } from "./radarContacts";
 import { IngestInboundLeadBody } from "@workspace/api-zod";
 import { z } from "zod";
 
@@ -16,6 +17,7 @@ export const inboundLeadInput = IngestInboundLeadBody.extend({
   signal_summary: nonempty(4000),
   website: httpUrl.optional(),
   source_url: httpUrl.optional(),
+  contact_source_url: httpUrl.optional(),
   score: z.number().int().min(1).max(10),
   employee_estimate: z.number().int().min(0).max(2147483647).optional(),
   detected_at: z.string().datetime({ offset: true }),
@@ -69,9 +71,9 @@ export async function ingestLead(
     )).orderBy(accounts.createdAt, accounts.id);
     const domain = websiteDomain(input.website);
     const account = domain ? orgAccounts.find((a) => websiteDomain(a.website) === domain) : undefined;
-    const [firstName, ...rest] = (input.contact_name?.trim() || input.company_name).split(/\s+/);
-    const lastName = rest.join(" ");
+    const { firstName, lastName } = leadPersonName(input.contact_name, input.company_name);
     const note = `Created by Lead Radar from ${input.source}\n${input.signal_summary}`;
+    const { talking_points, provenance } = separateProvenance(input.talking_points);
     const [lead] = await tx.insert(leads).values({
       orgId, firstName, lastName, company: input.company_name,
       email: input.contact_email, phone: input.contact_phone,
@@ -81,7 +83,7 @@ export async function ingestLead(
       status: "queued", assignedToUserId: null, createdByUserId: null,
       metadata: {
         leadQueue: { queuedAt: new Date().toISOString(), existingAccountName: account?.name ?? null },
-        leadRadar: { ...input, note },
+        leadRadar: { ...input, talking_points, ...(provenance.length ? { provenance } : {}), note },
       },
     }).returning();
     await tx.update(inboundLeadLog).set({ result: "created" }).where(eq(inboundLeadLog.id, logId));
@@ -92,10 +94,41 @@ export async function ingestLead(
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type InboundLeadInput = z.infer<typeof inboundLeadInput>;
 const blank = (v: string | null | undefined) => !v || !v.trim();
-const digits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
-export function splitContactName(name: string) {
-  const [firstName, ...rest] = name.trim().split(/\s+/);
-  return { firstName, lastName: rest.join(" ") };
+
+/**
+ * Leads require a first and last name. Without a verified person, keep the
+ * company name whole in the first-name slot (never split it into a fake
+ * person) and mark the last name as the business's general contact.
+ */
+export const GENERAL_LEAD_LAST_NAME = "(main office)";
+export function leadPersonName(contactName: string | null | undefined, companyName: string) {
+  const name = contactName?.trim();
+  if (!name) return { firstName: companyName.trim(), lastName: GENERAL_LEAD_LAST_NAME };
+  const [firstName, ...rest] = name.split(/\s+/);
+  return { firstName, lastName: rest.join(" ") || "-" };
+}
+/** Older intake split the company name into first/last; both forms are placeholders. */
+function isPlaceholderName(lead: Lead, companyName: string) {
+  const [first, ...rest] = companyName.trim().split(/\s+/);
+  return (lead.firstName === first && lead.lastName === rest.join(" ")) ||
+    (lead.firstName === companyName.trim() && lead.lastName === GENERAL_LEAD_LAST_NAME);
+}
+
+const URL_RE = /https?:\/\/\S+/i;
+const PROVENANCE_RE = /^\s*(sources?|verified|verification|contact (info|information|details?)|found (on|via|at)|retrieved from)\b/i;
+/**
+ * Talking points are sales copy. Source citations and verification notes are
+ * provenance: kept, but stored and shown separately. Nothing is discarded.
+ */
+export function separateProvenance(points: string[]) {
+  const talking_points: string[] = [];
+  const provenance: string[] = [];
+  for (const point of points) {
+    const withoutUrls = point.replace(new RegExp(URL_RE.source, "gi"), "").replace(/[\s()[\]:;,.-]+/g, " ").trim();
+    if (PROVENANCE_RE.test(point) || (URL_RE.test(point) && withoutUrls.split(" ").length <= 4)) provenance.push(point);
+    else talking_points.push(point);
+  }
+  return { talking_points, provenance };
 }
 
 /**
@@ -105,118 +138,80 @@ export function splitContactName(name: string) {
  */
 async function enrichExistingLead(tx: Tx, orgId: string, existing: Lead, input: InboundLeadInput) {
   const metadata = (existing.metadata ?? {}) as Record<string, unknown>;
-  const radar = (metadata.leadRadar ?? {}) as Record<string, unknown> & { account_id?: string };
+  const radar = (metadata.leadRadar ?? {}) as Record<string, unknown> & { account_id?: string; provenance?: string[] };
   const radarFills: Record<string, unknown> = {};
-  for (const key of ["contact_name", "contact_email", "contact_phone", "website", "city", "state"] as const) {
+  for (const key of ["contact_name", "contact_email", "contact_phone", "website", "city", "state", "contact_source_url"] as const) {
     const value = input[key];
     if (value && blank(radar[key] as string | undefined)) radarFills[key] = value;
   }
   const leadFills: Partial<typeof leads.$inferInsert> = {};
-  // Without a contact name, intake used the company name as a placeholder.
-  // Replace it only while it is still that untouched placeholder.
-  if (input.contact_name?.trim() && blank(radar.contact_name as string | undefined)) {
-    const placeholder = splitContactName(String(radar.company_name ?? existing.company ?? ""));
-    if (existing.firstName === placeholder.firstName && existing.lastName === placeholder.lastName) {
-      Object.assign(leadFills, splitContactName(input.contact_name));
-    }
+  // Replace the name only while it is still the untouched company placeholder.
+  if (input.contact_name?.trim() && blank(radar.contact_name as string | undefined) &&
+    isPlaceholderName(existing, String(radar.company_name ?? existing.company ?? ""))) {
+    Object.assign(leadFills, leadPersonName(input.contact_name, ""));
   }
   if (input.contact_email && blank(existing.email)) leadFills.email = input.contact_email;
   if (input.contact_phone && blank(existing.phone)) leadFills.phone = input.contact_phone;
   if (input.state && blank(existing.state)) leadFills.state = input.state;
+  const { talking_points, provenance } = separateProvenance(input.talking_points);
+  const mergedProvenance = [...new Set([...(radar.provenance ?? []), ...provenance])];
 
   // Transaction-local flag read by the lead_queue_worked trigger.
   await tx.execute(sql`select set_config('aegis.lead_radar_enrichment', 'on', true)`);
-  await tx.update(leads).set({
-    ...leadFills,
-    score: input.score,
-    metadata: { ...metadata, leadRadar: {
-      ...radar, ...radarFills, score: input.score, signal_summary: input.signal_summary,
-      talking_points: input.talking_points,
-    } },
-  }).where(and(eq(leads.id, existing.id), eq(leads.orgId, orgId)));
-
-  const accountId = await linkedAccountId(tx, orgId, existing, radar.account_id);
-  if (accountId) await enrichLinkedAccount(tx, orgId, accountId, input);
+  const updatedRadar = {
+    ...radar, ...radarFills, score: input.score, signal_summary: input.signal_summary,
+    talking_points, ...(mergedProvenance.length ? { provenance: mergedProvenance } : {}),
+  };
+  const [updated] = await tx.update(leads).set({
+    ...leadFills, score: input.score, metadata: { ...metadata, leadRadar: updatedRadar },
+  }).where(and(eq(leads.id, existing.id), eq(leads.orgId, orgId))).returning();
+  // The incoming payload's structured fields describe who Radar verified now.
+  await syncLeadToLinkedAccount(tx, orgId, updated, {
+    contact_name: input.contact_name ?? null, contact_email: input.contact_email ?? null,
+    contact_phone: input.contact_phone ?? null, website: input.website ?? null,
+    city: input.city ?? null, state: input.state ?? null,
+  });
 }
 
-async function linkedAccountId(tx: Tx, orgId: string, lead: Lead, radarAccountId: string | undefined) {
-  let accountId = radarAccountId ?? null;
-  if (!accountId && lead.convertedOpportunityId) {
+/**
+ * The Account a working lead is attached to: the stored queue link, then the
+ * converted opportunity's Account, then (for claimed/assigned leads only) the
+ * same-org Account matching its website domain or exact company name.
+ */
+export async function linkedAccountId(tx: Tx, orgId: string, lead: Lead) {
+  const radar = ((lead.metadata ?? {}) as { leadRadar?: { account_id?: string; website?: string; company_name?: string } }).leadRadar;
+  if (radar?.account_id) return radar.account_id;
+  if (lead.convertedOpportunityId) {
     const [opp] = await tx.select({ accountId: opportunities.accountId }).from(opportunities)
       .where(and(eq(opportunities.orgId, orgId), eq(opportunities.id, lead.convertedOpportunityId)));
-    accountId = opp?.accountId ?? null;
+    if (opp?.accountId) return opp.accountId;
   }
-  return accountId;
+  if (["queued", "dismissed"].includes(lead.status) || !lead.assignedToUserId) return null;
+  const orgAccounts = await tx.select({ id: accounts.id, name: accounts.name, website: accounts.website }).from(accounts)
+    .where(and(eq(accounts.orgId, orgId), eq(accounts.isActive, true))).orderBy(accounts.createdAt, accounts.id);
+  const domain = websiteDomain(radar?.website);
+  const company = (radar?.company_name ?? lead.company ?? "").trim();
+  return (domain ? orgAccounts.find((a) => websiteDomain(a.website) === domain) : undefined)?.id
+    ?? (company ? orgAccounts.find((a) => a.name.trim() === company)?.id : undefined)
+    ?? null;
 }
 
-async function enrichLinkedAccount(tx: Tx, orgId: string, accountId: string, input: InboundLeadInput) {
-  const [account] = await tx.select().from(accounts).where(and(
-    eq(accounts.orgId, orgId), eq(accounts.id, accountId), eq(accounts.isActive, true),
-  )).for("update");
-  if (!account) return;
-  const name = input.contact_name?.trim();
-  const email = input.contact_email?.trim();
-  const phone = input.contact_phone?.trim();
-  const changes: string[] = [];
-  let contactId: string | null = null;
-  const provenance = {
-    source: "Lead Radar",
-    leadRadarEnrichment: {
-      external_id: input.external_id, radar_source: input.source,
-      source_url: input.source_url ?? null, received_at: new Date().toISOString(),
-    },
-  };
-
-  if (!name && !email) {
-    // A phone with no person is the company's line, not a nameless Contact.
-    if (phone && blank(account.phone)) {
-      await tx.update(accounts).set({ phone }).where(and(eq(accounts.orgId, orgId), eq(accounts.id, account.id)));
-      changes.push(`Main phone: ${phone}`);
-    }
-  } else {
-    const rows = await tx.select().from(contacts).where(and(
-      eq(contacts.orgId, orgId), eq(contacts.accountId, account.id), eq(contacts.isActive, true),
-    )).orderBy(contacts.createdAt, contacts.id).for("update");
-    const parsedName = name ? splitContactName(name) : null;
-    const matched =
-      (email && rows.find((c) => c.email?.trim().toLowerCase() === email.toLowerCase())) ||
-      (phone && digits(phone).length >= 7 && rows.find((c) => digits(c.phone) === digits(phone))) ||
-      (parsedName && rows.find((c) => c.firstName.trim() === parsedName.firstName && c.lastName.trim() === parsedName.lastName)) ||
-      undefined;
-    if (matched) {
-      const fills: Partial<typeof contacts.$inferInsert> = {};
-      if (email && blank(matched.email)) fills.email = email;
-      if (phone && blank(matched.phone)) fills.phone = phone;
-      if (Object.keys(fills).length) {
-        const existingMeta = (matched.metadata ?? {}) as Record<string, unknown>;
-        await tx.update(contacts).set({
-          ...fills,
-          metadata: { ...existingMeta, leadRadarEnrichment: provenance.leadRadarEnrichment },
-        }).where(and(eq(contacts.orgId, orgId), eq(contacts.id, matched.id)));
-        contactId = matched.id;
-        const who = `${matched.firstName} ${matched.lastName}`.trim();
-        if (fills.email) changes.push(`${who} email: ${fills.email}`);
-        if (fills.phone) changes.push(`${who} phone: ${fills.phone}`);
-      }
-    } else {
-      const contactName = parsedName ?? splitContactName(email!.split("@")[0]);
-      const [contact] = await tx.insert(contacts).values({
-        orgId, accountId: account.id, ...contactName,
-        email: email || null, phone: phone || null,
-        ownerUserId: account.ownerUserId, createdByUserId: null,
-        metadata: provenance,
-      }).returning();
-      contactId = contact.id;
-      changes.push(`New contact: ${[`${contact.firstName} ${contact.lastName}`.trim(), email, phone].filter(Boolean).join(", ")}`);
-    }
-  }
-
-  if (!changes.length) return;
-  await tx.insert(activities).values({
-    orgId, accountId: account.id, contactId, type: "note",
-    subject: "Contact info added by Lead Radar",
-    body: `Contact info added by Lead Radar\n${changes.join("\n")}\nSource: ${input.source}${input.source_url ? ` (${input.source_url})` : ""}`,
-    createdByUserId: null,
-    metadata: { source: "lead_radar", external_id: input.external_id },
+/** Applies the lead's stored structured Radar contact fields to its linked Account. */
+export async function syncLeadToLinkedAccount(
+  tx: Tx, orgId: string, lead: Lead, fields?: RadarContactFields,
+): Promise<RadarContactSyncReport | null> {
+  const radar = ((lead.metadata ?? {}) as { leadRadar?: Record<string, unknown> }).leadRadar;
+  if (!radar) return null;
+  const accountId = await linkedAccountId(tx, orgId, lead);
+  if (!accountId) return null;
+  const str = (k: string) => (typeof radar[k] === "string" ? (radar[k] as string) : null);
+  return syncRadarContactToAccount(tx, orgId, accountId, fields ?? {
+    contact_name: str("contact_name"),
+    contact_email: str("contact_email"),
+    contact_phone: str("contact_phone"),
+    website: str("website"), city: str("city"), state: str("state"),
+  }, {
+    external_id: String(radar.external_id ?? ""), radar_source: str("source") ?? "Lead Radar",
+    source_url: str("source_url"), contact_source_url: str("contact_source_url"),
   });
 }

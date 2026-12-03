@@ -457,18 +457,29 @@ function LeadFormDialog({ orgId, lead, onClose, onSave, onTransfer, pending }: {
 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg max-h-[92vh] w-[calc(100%-1rem)] overflow-y-auto p-4 sm:p-6">
+      <DialogContent className="max-w-lg max-h-[92vh] w-[calc(100%-1rem)] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
         <DialogHeader><DialogTitle className="font-display">{lead ? "Edit lead" : "Add lead"}</DialogTitle></DialogHeader>
         {lead?.leadRadar && (
-          <section className="space-y-3 rounded border border-primary/30 bg-primary/5 p-4" aria-label="Lead Radar details">
+          <section className="min-w-0 space-y-3 break-words rounded border border-primary/30 bg-primary/5 p-4 [overflow-wrap:anywhere]" aria-label="Lead Radar details">
             <div className="flex flex-wrap gap-2"><Badge>Lead Radar</Badge><Badge variant="outline">{lead.leadRadar.score}/10</Badge><Badge variant="outline">{lead.leadRadar.lead_type === "web_dev" ? "Web development" : lead.leadRadar.lead_type === "cyber" ? "Cybersecurity" : "Both"}</Badge></div>
             <p className="text-sm">{lead.leadRadar.signal_summary}</p>
             {lead.leadRadar.suggested_offer && <p className="text-sm"><strong>Suggested offer: </strong>{lead.leadRadar.suggested_offer}</p>}
-            <h3 className="text-sm font-semibold">Talking points</h3>
-            <ul className="list-disc space-y-1 pl-5 text-sm">{lead.leadRadar.talking_points.map((point, i) => <li key={i}>{point}</li>)}</ul>
-            <p className="text-sm text-muted-foreground">Source: {lead.leadRadar.source} · Detected {formatDate(lead.leadRadar.detected_at)}</p>
-            {lead.leadRadar.source_url && /^https?:\/\//i.test(lead.leadRadar.source_url) && <a className="text-sm text-primary underline" href={lead.leadRadar.source_url} target="_blank" rel="noopener noreferrer">Open source</a>}
-            <p className="whitespace-pre-wrap border-t pt-2 text-xs text-muted-foreground">{lead.leadRadar.note}</p>
+            {lead.leadRadar.talking_points.length > 0 && (
+              <>
+                <h3 className="text-sm font-semibold">Talking points</h3>
+                <ul className="list-disc space-y-1 pl-5 text-sm">{lead.leadRadar.talking_points.map((point, i) => <li key={i}>{point}</li>)}</ul>
+              </>
+            )}
+            <div className="space-y-1 border-t border-primary/20 pt-2 text-xs text-muted-foreground">
+              <h3 className="font-semibold uppercase tracking-wide">Provenance</h3>
+              <p>Source: {lead.leadRadar.source} · Detected {formatDate(lead.leadRadar.detected_at)}</p>
+              {lead.leadRadar.source_url && /^https?:\/\//i.test(lead.leadRadar.source_url) && <a className="block text-primary underline" href={lead.leadRadar.source_url} target="_blank" rel="noopener noreferrer">Open signal source</a>}
+              {lead.leadRadar.contact_source_url && /^https?:\/\//i.test(lead.leadRadar.contact_source_url) && <a className="block text-primary underline" href={lead.leadRadar.contact_source_url} target="_blank" rel="noopener noreferrer">Open contact source</a>}
+              {(lead.leadRadar.provenance ?? []).length > 0 && (
+                <ul className="list-disc space-y-1 pl-5">{lead.leadRadar.provenance!.map((item, i) => <li key={i}>{item}</li>)}</ul>
+              )}
+              <p className="whitespace-pre-wrap">{lead.leadRadar.note}</p>
+            </div>
           </section>
         )}
         {lead && (

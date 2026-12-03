@@ -46,6 +46,11 @@ export interface InboundLeadInput {
   /** @maxLength 2000 */
   source_url?: string;
   /**
+     * Page where the contact details were verified. Provenance only; keep citations out of talking_points.
+     * @maxLength 2000
+     */
+  contact_source_url?: string;
+  /**
      * @minLength 1
      * @maxLength 4000
      */

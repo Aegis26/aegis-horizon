@@ -1796,6 +1796,11 @@ export interface InboundLeadInput {
   /** @maxLength 2000 */
   source_url?: string;
   /**
+     * Page where the contact details were verified. Provenance only; keep citations out of talking_points.
+     * @maxLength 2000
+     */
+  contact_source_url?: string;
+  /**
      * @minLength 1
      * @maxLength 4000
      */
@@ -1918,6 +1923,9 @@ export interface LeadRadarDetails {
   source: string;
   /** @nullable */
   source_url?: string | null;
+  /** @nullable */
+  contact_source_url?: string | null;
+  provenance?: string[];
   /** @nullable */
   suggested_offer?: string | null;
   detected_at: string;

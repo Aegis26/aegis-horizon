@@ -236,6 +236,9 @@ export function ContactsTab({ accountId, orgId }: { accountId: string, orgId: st
                         </Avatar>
                         <div>
                           <div className="font-medium text-foreground">{contact.firstName} {contact.lastName}</div>
+                          {(contact.metadata as { source?: string } | undefined)?.source === "Lead Radar" && (
+                            <div className="text-xs font-mono text-primary/80">Source: Lead Radar</div>
+                          )}
                         </div>
                       </div>
                     </TableCell>

@@ -39,6 +39,8 @@ export async function ensureInboundLeadSchema(): Promise<void> {
       BEGIN
         IF OLD.assigned_to_user_id IS NOT NULL AND OLD.metadata->'leadQueue' IS NOT NULL
           AND NEW.status <> 'queued'
+          -- Lead Radar gap-filling on re-sent payloads is not rep work.
+          AND COALESCE(current_setting('aegis.lead_radar_enrichment', true), '') <> 'on'
           AND (
             ROW(NEW.status, NEW.assigned_to_user_id, NEW.first_name, NEW.last_name,
               NEW.email, NEW.phone, NEW.company, NEW.title, NEW.industry,

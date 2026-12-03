@@ -31,3 +31,13 @@ without widening the ordinary CRM row-access policy or duplicating a client.
 
 **How to apply:** Require explicit provisioning provenance; a domain match alone
 does not authorize ownership transfer. Preserve original creator attribution.
+
+Re-sent external_ids only fill empty fields (lead, linked Account contacts, Account
+main phone) and never overwrite user data; automated enrichment must not mark a
+queue lead as worked (DB trigger honors a transaction-local flag).
+
+**Why:** The user asked (2026-12-03) for Lead Radar to enrich claimed/converted
+leads without clobbering rep edits.
+
+**How to apply:** Any new Radar-driven write to leads or linked Accounts must
+set the flag and tag activities with metadata source `lead_radar`.

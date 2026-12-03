@@ -128,9 +128,21 @@ URLs are stored, never fetched by this endpoint.
 - Queue actions are immutable lead audit events, displayed as activity history
   in queue details. Existing activity/audit logging remains intact.
 - Creates a retained creation note on the lead metadata, visible in lead details.
-- Repeated IDs update **only** the lead score, Radar score, signal summary and
-  talking points, preserving assignment, stage, links, source details and the
-  original creation note. A soft-deleted lead is updated but not resurrected.
+- Repeated IDs update the lead score, Radar score, signal summary and talking
+  points, and **fill only empty fields**: lead contact name (only while it is
+  still the company-name placeholder), email, phone and state, plus Radar
+  `website`, `city` and contact fields. Values already present, including user
+  edits, are never overwritten. Assignment, stage, links and the original
+  creation note are preserved. A soft-deleted lead is updated but not resurrected.
+- If the lead is linked to an Account (claimed, or qualified into an opportunity
+  on an Account) and the payload has a person (name or email), a matching active
+  Contact on that Account (email, then phone digits, then exact name) gets only
+  its empty email/phone filled; otherwise a new Contact is created, owned by the
+  Account owner, with `metadata.source = "Lead Radar"` and provenance
+  (`external_id`, Radar source, source URL, received time). A phone with no
+  person fills the Account's main phone only when it is empty. Any change adds a
+  "Contact info added by Lead Radar" note to the Account timeline. These
+  automated updates do not count as rep work for queue-return eligibility.
 - No auto-routing, rule scoring, email, automation or enrichment side effects
   are triggered during intake.
 - Queue page, dashboard card and sidebar count refresh every 15 seconds, and all

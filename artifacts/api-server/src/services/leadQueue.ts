@@ -44,6 +44,8 @@ async function unworked(tx: Pick<Tx, "select">, lead: Lead) {
     )).limit(1),
     radar?.account_id ? tx.select({ id: activities.id }).from(activities).where(and(
       eq(activities.orgId, lead.orgId), eq(activities.accountId, radar.account_id), sql`${activities.createdAt} >= ${since}`,
+      // Automated Lead Radar enrichment notes are not rep work.
+      sql`COALESCE(${activities.metadata}->>'source', '') <> 'lead_radar'`,
     )).limit(1) : [],
     radar?.account_id ? tx.select({ id: tasks.id }).from(tasks).where(and(
       eq(tasks.orgId, lead.orgId), eq(tasks.accountId, radar.account_id), sql`${tasks.createdAt} >= ${since}`,

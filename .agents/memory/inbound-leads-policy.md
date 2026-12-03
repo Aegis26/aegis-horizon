@@ -41,3 +41,9 @@ leads without clobbering rep edits.
 
 **How to apply:** Any new Radar-driven write to leads or linked Accounts must
 set the flag and tag activities with metadata source `lead_radar`.
+
+## Contact sync and provenance (Dec 2026)
+- Lead Radar contact details reach Account → Contacts only from structured fields (contact_name/email/phone, website, city, state); never parse talking points. **Why:** the user asked.
+- No person name → one labelled "Main Office" general contact (`contactKind: general_office`); never split a company name into a fake person.
+- Production has no DB access path (no TCP proxy; don't add one). One-off record repairs run as guarded, ledgered startup fixes (`lead_radar_data_fixes` table) and report IDs/field names only via Railway deploy logs.
+- Older production Radar leads may carry contact info only inside talking points, with structured contact fields empty — verify via a diagnostic before assuming stored fields exist.

@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { db, leads, type Lead } from "@workspace/db";
+import { db, leads, accounts, auditEvents, type Lead } from "@workspace/db";
+import { appendAuditEvent } from "./audit";
 import { logger } from "../lib/logger";
 import { separateProvenance, syncLeadToLinkedAccount, linkedAccountId } from "./inboundLeads";
 
@@ -102,6 +103,78 @@ async function runFix(fix: DataFix) {
   });
 }
 
+/**
+ * Approved 2026-12-03: put the Heritage Pediatrics lead back in the Queued
+ * view. Changes only status, assignee, active flag and queue bookkeeping;
+ * name/contact/company fields and the external ID are left untouched. A link
+ * to an Account that is gone or outside the tenant is dropped (kept in the
+ * ledger) so the next claim re-matches safely. Converted leads are not touched.
+ */
+const RESTORE = {
+  id: "lead-radar-heritage-pediatrics-restore-queued-2026-12-03",
+  leadId: "455796ae-11b0-4e1d-9627-7d154316f99d",
+  externalId: "3cfa7d1b-45b9-49cf-b4f8-e4545734859e",
+  company: "Heritage Pediatrics PLLC",
+};
+
+async function restoreToQueue() {
+  const orgId = process.env.INBOUND_LEADS_ORG_ID;
+  if (!orgId) return { skipped: "intake organization not configured" };
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inbound-leads:${orgId}`}, 0))`);
+    if ((await tx.execute(sql`select 1 from lead_radar_data_fixes where id = ${RESTORE.id}`)).rows.length) return { skipped: "already applied" };
+    // Look across tenants only to report scope; never modify another tenant's row.
+    const [lead] = await tx.select().from(leads).where(eq(leads.id, RESTORE.leadId)).for("update");
+    if (!lead) return { skipped: "lead not found" };
+    const metadata = (lead.metadata ?? {}) as Record<string, unknown>;
+    const radar = (metadata.leadRadar ?? {}) as Record<string, unknown>;
+    const queue = (metadata.leadQueue ?? null) as Record<string, unknown> | null;
+    const linkedId = typeof radar.account_id === "string" ? radar.account_id : null;
+    const [account] = linkedId ? await tx.select({ orgId: accounts.orgId, isActive: accounts.isActive })
+      .from(accounts).where(eq(accounts.id, linkedId)) : [];
+    const contactCount = linkedId ? Number((await tx.execute(sql`select count(*)::int c from contacts
+      where account_id = ${linkedId} and org_id = ${orgId} and is_active`)).rows[0]?.c ?? 0) : null;
+    const history = await tx.select({ action: auditEvents.action, at: auditEvents.createdAt, actor: auditEvents.actorUserId })
+      .from(auditEvents).where(and(eq(auditEvents.entityType, "lead"), eq(auditEvents.entityId, lead.id)))
+      .orderBy(auditEvents.createdAt);
+    const before = {
+      tenantMatchesIntakeOrg: lead.orgId === orgId, externalIdMatches: radar.external_id === RESTORE.externalId,
+      company: lead.company, status: lead.status, assigned: !!lead.assignedToUserId, isActive: lead.isActive,
+      convertedOpportunity: !!lead.convertedOpportunityId, hasQueueMetadata: !!queue,
+      queueKeys: queue ? Object.keys(queue) : [], dismissReason: queue?.dismissReason ?? null, worked: queue?.worked ?? null,
+      linkedAccount: linkedId ? { id: linkedId, exists: !!account, sameTenant: account?.orgId === orgId,
+        isActive: account?.isActive ?? null, activeContacts: contactCount } : null,
+      leadFieldsPresent: (["firstName", "lastName", "email", "phone", "title", "state"] as const).filter((k) => lead[k]),
+      radarFieldsPresent: Object.keys(radar).filter((k) => radar[k] !== null && radar[k] !== ""),
+      auditHistory: history.map((h) => ({ action: h.action, at: h.at, byUser: !!h.actor })),
+      updatedAt: lead.updatedAt,
+    };
+    if (lead.orgId !== orgId || radar.external_id !== RESTORE.externalId || lead.company !== RESTORE.company) {
+      return { skipped: "identity or tenant mismatch", before };
+    }
+    if (lead.convertedOpportunityId) return { skipped: "lead was converted to an opportunity", before };
+    const dropLink = !!linkedId && !(account && account.orgId === orgId && account.isActive);
+    const { account_id: _a, contact_id: _c, ...unlinked } = radar;
+    const { assignedAt: _t, dismissReason: _d, ...restQueue } = queue ?? {};
+    const [updated] = await tx.update(leads).set({
+      status: "queued", assignedToUserId: null, isActive: true,
+      metadata: { ...metadata, leadRadar: dropLink ? unlinked : radar,
+        leadQueue: { ...restQueue, queuedAt: new Date().toISOString(), worked: false } },
+    }).where(and(eq(leads.orgId, orgId), eq(leads.id, lead.id))).returning();
+    await appendAuditEvent({
+      orgId, actorUserId: null, entityType: "lead", entityId: lead.id, action: "lead.queue.return",
+      metadata: { assigneeId: null, reason: null, restoredBy: "approved data fix" },
+    }, tx);
+    const result = { before, after: { status: updated.status, assigned: !!updated.assignedToUserId, isActive: updated.isActive,
+      externalIdPreserved: ((updated.metadata as { leadRadar?: { external_id?: string } }).leadRadar?.external_id) === RESTORE.externalId,
+      droppedStaleAccountLink: dropLink } };
+    await tx.execute(sql`insert into lead_radar_data_fixes (id, lead_id, prior_metadata, result)
+      values (${RESTORE.id}, ${lead.id}, ${JSON.stringify({ row: { status: lead.status, assignedToUserId: lead.assignedToUserId,
+        isActive: lead.isActive }, metadata })}::jsonb, ${JSON.stringify(result)}::jsonb)`);
+    return result;
+  });
+}
+
 export async function runLeadRadarDataFixes() {
   await db.execute(sql`create table if not exists lead_radar_data_fixes (
     id text primary key, lead_id uuid not null, prior_metadata jsonb not null,
@@ -114,5 +187,10 @@ export async function runLeadRadarDataFixes() {
     } catch (err) {
       logger.error({ event: "lead_radar_data_fix_failed", fix: fix.id, error: (err as Error).name }, "Lead Radar data fix failed");
     }
+  }
+  try {
+    logger.info({ event: "lead_radar_data_fix", fix: RESTORE.id, leadId: RESTORE.leadId, result: await restoreToQueue() }, "Lead Radar data fix");
+  } catch (err) {
+    logger.error({ event: "lead_radar_data_fix_failed", fix: RESTORE.id, error: (err as Error).message }, "Lead Radar data fix failed");
   }
 }

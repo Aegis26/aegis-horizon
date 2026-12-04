@@ -175,6 +175,49 @@ async function restoreToQueue() {
   });
 }
 
+/**
+ * Read-only: reports the queue state of every Lead Radar lead in the intake
+ * tenant so invisible queue records can be explained. Runs once (ledger).
+ * Logs IDs, flags, company names and audit action names; no contact values.
+ */
+const QUEUE_AUDIT_ID = "lead-radar-queue-visibility-audit-2026-12-04";
+async function auditQueueVisibility() {
+  const orgId = process.env.INBOUND_LEADS_ORG_ID;
+  if (!orgId) return;
+  if ((await db.execute(sql`select 1 from lead_radar_data_fixes where id = ${QUEUE_AUDIT_ID}`)).rows.length) return;
+  const rows = await db.select().from(leads).where(sql`${leads.metadata}->'leadRadar'->>'external_id' IS NOT NULL`);
+  const members = new Set((await db.execute(sql`select user_id from org_users where org_id = ${orgId}`)).rows.map((r) => String(r.user_id)));
+  const summary: Record<string, number> = {};
+  for (const lead of rows) {
+    const metadata = (lead.metadata ?? {}) as Record<string, unknown>;
+    const radar = (metadata.leadRadar ?? {}) as Record<string, unknown>;
+    const queue = (metadata.leadQueue ?? null) as Record<string, unknown> | null;
+    const linkedId = typeof radar.account_id === "string" ? radar.account_id : null;
+    const [account] = linkedId ? await db.select({ orgId: accounts.orgId, isActive: accounts.isActive })
+      .from(accounts).where(eq(accounts.id, linkedId)) : [];
+    const history = await db.select({ action: auditEvents.action, at: auditEvents.createdAt })
+      .from(auditEvents).where(and(eq(auditEvents.entityType, "lead"), eq(auditEvents.entityId, lead.id)))
+      .orderBy(auditEvents.createdAt);
+    const visibleInQueued = lead.orgId === orgId && lead.isActive && !!queue && lead.status === "queued" && !lead.assignedToUserId;
+    const reason = lead.orgId !== orgId ? "other_tenant" : !lead.isActive ? "deleted" : !queue ? "no_queue_metadata"
+      : lead.status === "dismissed" ? "dismissed" : lead.assignedToUserId ? "claimed" : lead.status !== "queued" ? `status_${lead.status}` : "visible";
+    summary[reason] = (summary[reason] ?? 0) + 1;
+    logger.info({
+      event: "lead_radar_queue_audit", leadId: lead.id, externalId: radar.external_id, company: lead.company,
+      tenantMatches: lead.orgId === orgId, status: lead.status, isActive: lead.isActive, reason, visibleInQueued,
+      assigned: !!lead.assignedToUserId, assigneeIsMember: lead.assignedToUserId ? members.has(lead.assignedToUserId) : null,
+      convertedOpportunity: !!lead.convertedOpportunityId, queueKeys: queue ? Object.keys(queue) : [],
+      dismissReason: queue?.dismissReason ?? null, worked: queue?.worked ?? null, assignedAt: queue?.assignedAt ?? null,
+      linkedAccount: linkedId ? { id: linkedId, exists: !!account, sameTenant: account?.orgId === orgId, isActive: account?.isActive ?? null } : null,
+      createdAt: lead.createdAt, updatedAt: lead.updatedAt,
+      history: history.map((h) => `${h.action}@${h.at.toISOString()}`),
+    }, "Lead Radar queue audit");
+  }
+  logger.info({ event: "lead_radar_queue_audit_summary", total: rows.length, summary }, "Lead Radar queue audit summary");
+  await db.execute(sql`insert into lead_radar_data_fixes (id, lead_id, prior_metadata, result)
+    values (${QUEUE_AUDIT_ID}, ${"00000000-0000-0000-0000-000000000000"}, '{}'::jsonb, ${JSON.stringify({ total: rows.length, summary })}::jsonb)`);
+}
+
 export async function runLeadRadarDataFixes() {
   await db.execute(sql`create table if not exists lead_radar_data_fixes (
     id text primary key, lead_id uuid not null, prior_metadata jsonb not null,
@@ -193,4 +236,6 @@ export async function runLeadRadarDataFixes() {
   } catch (err) {
     logger.error({ event: "lead_radar_data_fix_failed", fix: RESTORE.id, error: (err as Error).message }, "Lead Radar data fix failed");
   }
+  await auditQueueVisibility().catch((err) =>
+    logger.error({ event: "lead_radar_queue_audit_failed", error: (err as Error).message }, "Lead Radar queue audit failed"));
 }

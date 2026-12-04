@@ -4,6 +4,7 @@ import { db, accounts, leads, opportunities, inboundLeadLog, type Lead } from "@
 import { syncRadarContactToAccount, type RadarContactFields, type RadarContactSyncReport } from "./radarContacts";
 import { IngestInboundLeadBody } from "@workspace/api-zod";
 import { z } from "zod";
+import { logger } from "../lib/logger";
 
 const httpUrl = z.string().max(2000).url().refine((s) => {
   const u = new URL(s);
@@ -166,11 +167,20 @@ async function enrichExistingLead(tx: Tx, orgId: string, existing: Lead, input: 
     ...leadFills, score: input.score, metadata: { ...metadata, leadRadar: updatedRadar },
   }).where(and(eq(leads.id, existing.id), eq(leads.orgId, orgId))).returning();
   // The incoming payload's structured fields describe who Radar verified now.
-  await syncLeadToLinkedAccount(tx, orgId, updated, {
+  const sync = await syncLeadToLinkedAccount(tx, orgId, updated, {
     contact_name: input.contact_name ?? null, contact_email: input.contact_email ?? null,
     contact_phone: input.contact_phone ?? null, website: input.website ?? null,
     city: input.city ?? null, state: input.state ?? null,
   });
+  // IDs and field names only; never contact values.
+  logger.info({
+    event: "lead_radar_contact_sync", leadId: existing.id, accountId: sync?.accountId ?? null,
+    contactId: sync?.contactId ?? null, contactCreated: sync?.contactCreated ?? false,
+    contactKind: sync?.contactKind ?? null, filled: sync?.filled ?? [], preserved: sync?.preserved ?? [],
+    structuredFields: (["contact_name", "contact_email", "contact_phone", "website", "city", "state", "contact_source_url"] as const)
+      .filter((k) => input[k]),
+    talkingPointsWithUrls: input.talking_points.filter((t) => URL_RE.test(t)).length,
+  }, "Lead Radar contact sync");
 }
 
 /**

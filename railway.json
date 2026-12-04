@@ -2,7 +2,7 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
     "builder": "NIXPACKS",
-    "buildCommand": "pnpm install --frozen-lockfile && pnpm run build:railway"
+    "buildCommand": "pnpm install --frozen-lockfile --prod=false && pnpm run build:railway"
   },
   "deploy": {
     "startCommand": "pnpm run start:railway",

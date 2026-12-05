@@ -5,9 +5,23 @@
  * Multi-tenant CRM SaaS API (Phase 1 foundation)
  * OpenAPI spec version: 0.1.0
  */
+import type { InboundLeadResultOutcome } from './inboundLeadResultOutcome';
 import type { InboundLeadResultStatus } from './inboundLeadResultStatus';
 
 export interface InboundLeadResult {
+  outcome: InboundLeadResultOutcome;
+  /** @nullable */
+  lead_id: string | null;
+  /** @nullable */
+  reason: string | null;
+  visible_in_queue: boolean;
+  /** @nullable */
+  lead_status: string | null;
+  /**
+     * Stored 0-100 score
+     * @nullable
+     */
+  score: number | null;
+  /** Deprecated; use outcome */
   status: InboundLeadResultStatus;
-  lead_id: string;
 }

@@ -7,6 +7,9 @@
  */
 import type { InboundLeadInputLeadType } from './inboundLeadInputLeadType';
 
+/**
+ * Send lead_score (0-100) or the legacy score (1-10); at least one is required.
+ */
 export interface InboundLeadInput {
   /**
      * @minLength 1
@@ -56,10 +59,28 @@ export interface InboundLeadInput {
      */
   signal_summary: string;
   /**
+     * Legacy 1-10 score. Stored as score x 10 on the 0-100 scale. Ignored for ranking when lead_score is sent.
      * @minimum 1
      * @maximum 10
      */
-  score: number;
+  score?: number;
+  /**
+     * 0-100 lead score
+     * @minimum 0
+     * @maximum 100
+     */
+  lead_score?: number;
+  /**
+     * @maxItems 20
+     * @items.minLength 1
+     * @items.maxLength 500
+     */
+  score_reasons?: string[];
+  /**
+     * Link to the Radar audit/report for this lead.
+     * @maxLength 2000
+     */
+  audit_url?: string;
   /** @maxLength 2000 */
   suggested_offer?: string;
   /**

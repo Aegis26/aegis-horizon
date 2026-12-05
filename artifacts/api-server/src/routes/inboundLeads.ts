@@ -20,7 +20,7 @@ router.use(async (req, res): Promise<void> => {
     logId = log.id;
     const principal = resolveInboundPrincipal(req.get("X-API-Key"));
     if (!principal) {
-      await finish(401, "unauthorized", { error: "Missing or invalid API key" }, "unauthorized");
+      await finish(401, "unauthorized", { outcome: "rejected", lead_id: null, reason: "unauthorized", error: "Missing or invalid API key" }, "unauthorized");
       return;
     }
     if (!(await acquireOrganizationMutationLock(req, res, principal.orgId))) {
@@ -46,7 +46,7 @@ router.use(async (req, res): Promise<void> => {
     `);
     if (Number(rate.rows[0].count) > 120) {
       res.setHeader("Retry-After", String(rate.rows[0].retry_after));
-      await finish(429, "rate_limited", { error: "Limit is 120 requests per minute" }, "rate_limited");
+      await finish(429, "rate_limited", { outcome: "rejected", lead_id: null, reason: "rate_limited", error: "Limit is 120 requests per minute" }, "rate_limited");
       return;
     }
     if (req.method === "GET" && req.path === "/health") {
@@ -58,12 +58,12 @@ router.use(async (req, res): Promise<void> => {
       return;
     }
     if (!req.is("application/json")) {
-      await finish(400, "invalid_body", { errors: [{ field: "body", message: "Content-Type must be application/json" }] }, "invalid_content_type");
+      await finish(400, "invalid_body", { outcome: "rejected", lead_id: null, reason: "invalid_content_type", errors: [{ field: "body", message: "Content-Type must be application/json" }] }, "invalid_content_type");
       return;
     }
     const parseError = await new Promise<unknown>((resolve) => json(req, res, (error) => resolve(error)));
     if (parseError) {
-      await finish(400, "invalid_body", { errors: [{ field: "body", message: "Invalid JSON or body exceeds 64 KB" }] }, "invalid_json");
+      await finish(400, "invalid_body", { outcome: "rejected", lead_id: null, reason: "invalid_json", errors: [{ field: "body", message: "Invalid JSON or body exceeds 64 KB" }] }, "invalid_json");
       return;
     }
     const parsed = inboundLeadInput.safeParse(req.body);
@@ -77,11 +77,11 @@ router.use(async (req, res): Promise<void> => {
         field: issue.code === "unrecognized_keys" ? "body" : issue.path.join("."),
         message: issue.code === "unrecognized_keys" ? "Unknown fields are not allowed" : issue.message,
       }));
-      await finish(400, "invalid_body", { errors }, "validation_failed");
+      await finish(400, "invalid_body", { outcome: "rejected", lead_id: null, reason: "validation_failed", errors }, "validation_failed");
       return;
     }
     const result = await ingestLead(principal, parsed.data, logId);
-    res.status(result.status === "created" ? 201 : 200).json(result);
+    res.status(result.outcome === "rejected" ? 409 : result.status === "created" ? 201 : 200).json(result);
   } catch {
     // Never log raw errors: SQL parameters may contain contact data or user text.
     req.log?.error({ event: "inbound_lead_failed", logId }, "Lead intake failed");

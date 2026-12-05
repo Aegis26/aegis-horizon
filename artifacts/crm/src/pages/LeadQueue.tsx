@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Inbox, RefreshCw, CloudOff, Undo2 } from "lucide-react";
 import { formatDate } from "@/lib/format";
-import { DISMISS_REASONS, LEAD_QUEUE_POLL_MS, LEAD_TYPE_LABELS } from "@/lib/lead-queue";
+import { DISMISS_REASONS, LEAD_QUEUE_POLL_MS, LEAD_TYPE_LABELS, SCORE_FILTER_STEPS } from "@/lib/lead-queue";
 import type { DismissReason } from "@/lib/lead-queue";
 import { useLeadQueueActions } from "@/hooks/use-lead-queue-actions";
 
@@ -81,7 +81,7 @@ export default function LeadQueue() {
           <div><Label htmlFor="q-score">Score at least</Label>
             <select id="q-score" data-testid="select-score" className={SELECT} value={minScore} onChange={(e) => setMinScore(e.target.value)}>
               <option value="0">Any score</option>
-              {Array.from({ length: 10 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+              {SCORE_FILTER_STEPS.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
           <div><Label htmlFor="q-source">Source</Label>
@@ -203,7 +203,7 @@ function LeadQueueDetail({ item, canManage, members, pending, onClose, onAct }: 
         <DialogHeader><DialogTitle className="font-display">{item.company}</DialogTitle></DialogHeader>
         <section className="space-y-3 rounded border border-primary/30 bg-primary/5 p-4">
           <div className="flex flex-wrap gap-2">
-            <Badge>{r.score}/10</Badge>
+            <Badge data-testid="badge-score">{item.score}/100</Badge>
             <Badge variant="outline">{LEAD_TYPE_LABELS[r.lead_type] ?? r.lead_type}</Badge>
             <Badge variant="outline" className="capitalize">{item.status}</Badge>
             {item.existingAccountName && <Badge variant="outline" className="border-amber-500/40 text-amber-400">Existing account: {item.existingAccountName}</Badge>}
@@ -216,8 +216,15 @@ function LeadQueueDetail({ item, canManage, members, pending, onClose, onAct }: 
               <ul className="list-disc space-y-1 pl-5 text-sm">{r.talking_points.map((p, i) => <li key={i}>{p}</li>)}</ul>
             </>
           )}
+          {r.score_reasons && r.score_reasons.length > 0 && (
+            <>
+              <h3 className="text-sm font-semibold">Why this score</h3>
+              <ul className="list-disc space-y-1 pl-5 text-sm" data-testid="list-score-reasons">{r.score_reasons.map((p, i) => <li key={i}>{p}</li>)}</ul>
+            </>
+          )}
           <p className="text-sm text-muted-foreground">Source: {r.source} · Detected {formatDate(r.detected_at)}</p>
           {r.source_url && /^https?:\/\//i.test(r.source_url) && <a className="text-sm text-primary underline" href={r.source_url} target="_blank" rel="noopener noreferrer" data-testid="link-source">Open source</a>}
+          {r.audit_url && /^https?:\/\//i.test(r.audit_url) && <a className="ml-4 text-sm text-primary underline" href={r.audit_url} target="_blank" rel="noopener noreferrer" data-testid="link-audit">Open audit</a>}
         </section>
 
         <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">

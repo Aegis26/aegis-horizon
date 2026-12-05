@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
-import { db, accounts, leads, opportunities, inboundLeadLog, type Lead } from "@workspace/db";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db, accounts, auditEvents, leads, opportunities, inboundLeadLog, type Lead } from "@workspace/db";
+import { appendAuditEvent } from "./audit";
 import { syncRadarContactToAccount, type RadarContactFields, type RadarContactSyncReport } from "./radarContacts";
 import { IngestInboundLeadBody } from "@workspace/api-zod";
 import { z } from "zod";
@@ -19,11 +20,43 @@ export const inboundLeadInput = IngestInboundLeadBody.extend({
   website: httpUrl.optional(),
   source_url: httpUrl.optional(),
   contact_source_url: httpUrl.optional(),
-  score: z.number().int().min(1).max(10),
+  score: z.number().int().min(1).max(10).optional(),
+  lead_score: z.number().int().min(0).max(100).optional(),
+  score_reasons: z.array(nonempty(500)).max(20).optional(),
+  audit_url: httpUrl.optional(),
   employee_estimate: z.number().int().min(0).max(2147483647).optional(),
   detected_at: z.string().datetime({ offset: true }),
   talking_points: z.array(nonempty(1000)).max(30).default([]),
-}).strict();
+}).strict().refine((v) => v.lead_score !== undefined || v.score !== undefined, {
+  path: ["lead_score"], message: "Send lead_score (0-100) or score (1-10)",
+});
+
+/** Every Radar score on one 0-100 scale: lead_score wins; legacy 1-10 score is x10. */
+export function radarScore100(radar: { lead_score?: unknown; score?: unknown } | null | undefined, fallback = 0) {
+  if (typeof radar?.lead_score === "number") return radar.lead_score;
+  if (typeof radar?.score === "number") return radar.score * 10;
+  return fallback;
+}
+
+/** The exact predicate the shared "Queued" view uses. */
+export function isVisibleInQueue(lead: Pick<Lead, "isActive" | "status" | "assignedToUserId" | "metadata">) {
+  return lead.isActive && lead.status === "queued" && !lead.assignedToUserId &&
+    !!((lead.metadata ?? {}) as Record<string, unknown>).leadQueue;
+}
+
+export type IngestOutcome = "queued" | "already_queued" | "already_claimed" | "rejected";
+export type IngestResult = {
+  outcome: IngestOutcome; lead_id: string | null; reason: string | null;
+  visible_in_queue: boolean; lead_status: string | null; score: number | null;
+  /** Deprecated: kept for older Radar clients. */
+  status: "created" | "updated";
+};
+function result(outcome: IngestOutcome, lead: Lead, created: boolean, reason: string | null = null): IngestResult {
+  return {
+    outcome, lead_id: lead.id, reason, visible_in_queue: isVisibleInQueue(lead),
+    lead_status: lead.status, score: lead.score, status: created ? "created" : "updated",
+  };
+}
 
 // The ingestion service consumes a principal, not an environment variable.
 // A future hashed-key registry can replace only this resolver.
@@ -63,9 +96,9 @@ export async function ingestLead(
       sql`${leads.metadata}->'leadRadar'->>'external_id' = ${input.external_id}`,
     )).for("update");
     if (existing) {
-      await enrichExistingLead(tx, orgId, existing, input);
-      await tx.update(inboundLeadLog).set({ result: "updated" }).where(eq(inboundLeadLog.id, logId));
-      return { status: "updated" as const, lead_id: existing.id };
+      const res = await resolveExistingLead(tx, orgId, existing, input);
+      await tx.update(inboundLeadLog).set({ result: res.outcome, error: res.reason }).where(eq(inboundLeadLog.id, logId));
+      return res;
     }
     const orgAccounts = await tx.select().from(accounts).where(and(
       eq(accounts.orgId, orgId), eq(accounts.isActive, true),
@@ -79,7 +112,7 @@ export async function ingestLead(
       orgId, firstName, lastName, company: input.company_name,
       email: input.contact_email, phone: input.contact_phone,
       industry: input.industry, companySize: input.employee_estimate, state: input.state,
-      source: "Lead Radar", score: input.score,
+      source: "Lead Radar", score: radarScore100(input),
       // Leads use new/working/qualified, not the opportunity pipeline stages.
       status: "queued", assignedToUserId: null, createdByUserId: null,
       metadata: {
@@ -87,8 +120,8 @@ export async function ingestLead(
         leadRadar: { ...input, talking_points, ...(provenance.length ? { provenance } : {}), note },
       },
     }).returning();
-    await tx.update(inboundLeadLog).set({ result: "created" }).where(eq(inboundLeadLog.id, logId));
-    return { status: "created" as const, lead_id: lead.id };
+    await tx.update(inboundLeadLog).set({ result: "queued" }).where(eq(inboundLeadLog.id, logId));
+    return result("queued", lead, true, "created");
   });
 }
 
@@ -133,11 +166,77 @@ export function separateProvenance(points: string[]) {
 }
 
 /**
+ * Decides what a re-sent external_id means for the shared queue.
+ * - Converted, or claimed/assigned and still active: enrich only -> already_claimed.
+ * - Active, unclaimed and already queued: enrich only -> already_queued.
+ * - Active, unclaimed, not dismissed but missing from the queue (legacy rows,
+ *   stray statuses): put into the queue -> queued.
+ * - Deleted or dismissed in Horizon: a person removed it, so it returns to the
+ *   queue only when Radar re-qualifies it with a detected_at newer than that
+ *   removal -> queued; otherwise -> rejected with the reason.
+ * Re-queueing keeps the lead ID, names, contact details and user edits; it
+ * clears the claim and drops a link to an Account that is no longer active.
+ * Intake never creates Accounts or contacts.
+ */
+async function resolveExistingLead(tx: Tx, orgId: string, existing: Lead, input: InboundLeadInput): Promise<IngestResult> {
+  const queue = ((existing.metadata ?? {}) as Record<string, unknown>).leadQueue as Record<string, unknown> | undefined;
+  if (existing.convertedOpportunityId) {
+    const lead = await enrichExistingLead(tx, orgId, existing, input);
+    return result("already_claimed", lead, false, "converted_to_opportunity");
+  }
+  if (existing.isActive && existing.assignedToUserId) {
+    const lead = await enrichExistingLead(tx, orgId, existing, input);
+    return result("already_claimed", lead, false, "claimed_or_assigned");
+  }
+  if (existing.isActive && isVisibleInQueue(existing)) {
+    const lead = await enrichExistingLead(tx, orgId, existing, input);
+    return result("already_queued", lead, false);
+  }
+  const removed = !existing.isActive ? "deleted" : existing.status === "dismissed" ? "dismissed" : null;
+  if (removed) {
+    const [event] = await tx.select({ at: auditEvents.createdAt }).from(auditEvents).where(and(
+      eq(auditEvents.orgId, orgId), eq(auditEvents.entityType, "lead"), eq(auditEvents.entityId, existing.id),
+      inArray(auditEvents.action, removed === "deleted" ? ["lead.deleted"] : ["lead.queue.dismiss"]),
+    )).orderBy(desc(auditEvents.createdAt)).limit(1);
+    const removedAt = event?.at ?? existing.updatedAt;
+    if (!(new Date(input.detected_at) > removedAt)) {
+      // Nothing is written: the person's decision stands until a newer signal.
+      return result("rejected", existing, false,
+        `${removed}_in_horizon: removed ${removedAt.toISOString()}; send a newer detected_at to re-qualify`);
+    }
+  }
+  const lead = await requeueLead(tx, orgId, existing, input);
+  return result("queued", lead, false, removed ? `requalified_after_${removed}` : "added_to_queue");
+}
+
+async function requeueLead(tx: Tx, orgId: string, existing: Lead, input: InboundLeadInput) {
+  const enriched = await enrichExistingLead(tx, orgId, existing, input);
+  const metadata = (enriched.metadata ?? {}) as Record<string, unknown>;
+  const radar = (metadata.leadRadar ?? {}) as Record<string, unknown>;
+  const queue = (metadata.leadQueue ?? {}) as Record<string, unknown>;
+  const linkedId = typeof radar.account_id === "string" ? radar.account_id : null;
+  const [account] = linkedId ? await tx.select({ isActive: accounts.isActive }).from(accounts)
+    .where(and(eq(accounts.orgId, orgId), eq(accounts.id, linkedId))) : [];
+  const { account_id: _a, contact_id: _c, ...unlinked } = radar;
+  const { assignedAt: _t, dismissReason: _d, ...restQueue } = queue;
+  const [updated] = await tx.update(leads).set({
+    status: "queued", assignedToUserId: null, isActive: true,
+    metadata: { ...metadata, leadRadar: linkedId && !account?.isActive ? unlinked : radar,
+      leadQueue: { ...restQueue, queuedAt: new Date().toISOString(), worked: false } },
+  }).where(and(eq(leads.orgId, orgId), eq(leads.id, existing.id))).returning();
+  await appendAuditEvent({
+    orgId, actorUserId: null, entityType: "lead", entityId: existing.id, action: "lead.queue.requeue",
+    metadata: { assigneeId: null, reason: "Lead Radar re-qualified" },
+  }, tx);
+  return updated;
+}
+
+/**
  * A re-sent Lead Radar payload only fills gaps. Values already present on the
  * lead, account or contact (including anything a user typed) are never replaced.
  * Caller holds the per-org intake advisory lock and the lead row lock.
  */
-async function enrichExistingLead(tx: Tx, orgId: string, existing: Lead, input: InboundLeadInput) {
+async function enrichExistingLead(tx: Tx, orgId: string, existing: Lead, input: InboundLeadInput): Promise<Lead> {
   const metadata = (existing.metadata ?? {}) as Record<string, unknown>;
   const radar = (metadata.leadRadar ?? {}) as Record<string, unknown> & { account_id?: string; provenance?: string[] };
   const radarFills: Record<string, unknown> = {};
@@ -160,11 +259,13 @@ async function enrichExistingLead(tx: Tx, orgId: string, existing: Lead, input: 
   // Transaction-local flag read by the lead_queue_worked trigger.
   await tx.execute(sql`select set_config('aegis.lead_radar_enrichment', 'on', true)`);
   const updatedRadar = {
-    ...radar, ...radarFills, score: input.score, signal_summary: input.signal_summary,
+    ...radar, ...radarFills, score: input.score, lead_score: input.lead_score,
+    score_reasons: input.score_reasons ?? radar.score_reasons, audit_url: input.audit_url ?? radar.audit_url,
+    signal_summary: input.signal_summary, detected_at: input.detected_at,
     talking_points, ...(mergedProvenance.length ? { provenance: mergedProvenance } : {}),
   };
   const [updated] = await tx.update(leads).set({
-    ...leadFills, score: input.score, metadata: { ...metadata, leadRadar: updatedRadar },
+    ...leadFills, score: radarScore100(input), metadata: { ...metadata, leadRadar: updatedRadar },
   }).where(and(eq(leads.id, existing.id), eq(leads.orgId, orgId))).returning();
   // The incoming payload's structured fields describe who Radar verified now.
   const sync = await syncLeadToLinkedAccount(tx, orgId, updated, {
@@ -181,6 +282,7 @@ async function enrichExistingLead(tx: Tx, orgId: string, existing: Lead, input: 
       .filter((k) => input[k]),
     talkingPointsWithUrls: input.talking_points.filter((t) => URL_RE.test(t)).length,
   }, "Lead Radar contact sync");
+  return updated;
 }
 
 /**

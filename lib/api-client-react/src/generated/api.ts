@@ -5916,7 +5916,7 @@ export const ingestInboundLead = async (inboundLeadInput: InboundLeadInput, opti
 
 
 
-export const getIngestInboundLeadMutationOptions = <TError = ErrorType<void>,
+export const getIngestInboundLeadMutationOptions = <TError = ErrorType<void | InboundLeadResult>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestInboundLead>>, TError,{data: BodyType<InboundLeadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof ingestInboundLead>>, TError,{data: BodyType<InboundLeadInput>}, TContext> => {
 
@@ -5945,9 +5945,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type IngestInboundLeadMutationResult = NonNullable<Awaited<ReturnType<typeof ingestInboundLead>>>
     export type IngestInboundLeadMutationBody = BodyType<InboundLeadInput>
-    export type IngestInboundLeadMutationError = ErrorType<void>
+    export type IngestInboundLeadMutationError = ErrorType<void | InboundLeadResult>
 
-    export const useIngestInboundLead = <TError = ErrorType<void>,
+    export const useIngestInboundLead = <TError = ErrorType<void | InboundLeadResult>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestInboundLead>>, TError,{data: BodyType<InboundLeadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof ingestInboundLead>>,

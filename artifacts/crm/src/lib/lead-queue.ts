@@ -11,6 +11,14 @@ export const LEAD_TYPE_LABELS: Record<string, string> = {
   both: "Both",
 };
 
+/** Radar scores on one 0-100 scale: lead_score wins; the legacy 1-10 score is x10. */
+export function radarScore(radar: { lead_score?: number; score?: number } | null | undefined): number | null {
+  if (typeof radar?.lead_score === "number") return radar.lead_score;
+  if (typeof radar?.score === "number") return radar.score * 10;
+  return null;
+}
+export const SCORE_FILTER_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90] as const;
+
 export const DISMISS_REASONS = ["not a fit", "duplicate", "existing client"] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 

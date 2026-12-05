@@ -123,6 +123,7 @@ export * from './inboundLeadHealth200';
 export * from './inboundLeadInput';
 export * from './inboundLeadInputLeadType';
 export * from './inboundLeadResult';
+export * from './inboundLeadResultOutcome';
 export * from './inboundLeadResultStatus';
 export * from './industryTemplate';
 export * from './industryTemplateApplication';

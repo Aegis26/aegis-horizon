@@ -1757,6 +1757,9 @@ export const InboundLeadInputLeadType = {
   both: 'both',
 } as const;
 
+/**
+ * Send lead_score (0-100) or the legacy score (1-10); at least one is required.
+ */
 export interface InboundLeadInput {
   /**
      * @minLength 1
@@ -1806,10 +1809,28 @@ export interface InboundLeadInput {
      */
   signal_summary: string;
   /**
+     * Legacy 1-10 score. Stored as score x 10 on the 0-100 scale. Ignored for ranking when lead_score is sent.
      * @minimum 1
      * @maximum 10
      */
-  score: number;
+  score?: number;
+  /**
+     * 0-100 lead score
+     * @minimum 0
+     * @maximum 100
+     */
+  lead_score?: number;
+  /**
+     * @maxItems 20
+     * @items.minLength 1
+     * @items.maxLength 500
+     */
+  score_reasons?: string[];
+  /**
+     * Link to the Radar audit/report for this lead.
+     * @maxLength 2000
+     */
+  audit_url?: string;
   /** @maxLength 2000 */
   suggested_offer?: string;
   /**
@@ -1821,6 +1842,19 @@ export interface InboundLeadInput {
   detected_at: string;
 }
 
+export type InboundLeadResultOutcome = typeof InboundLeadResultOutcome[keyof typeof InboundLeadResultOutcome];
+
+
+export const InboundLeadResultOutcome = {
+  queued: 'queued',
+  already_queued: 'already_queued',
+  already_claimed: 'already_claimed',
+  rejected: 'rejected',
+} as const;
+
+/**
+ * Deprecated; use outcome
+ */
 export type InboundLeadResultStatus = typeof InboundLeadResultStatus[keyof typeof InboundLeadResultStatus];
 
 
@@ -1830,8 +1864,21 @@ export const InboundLeadResultStatus = {
 } as const;
 
 export interface InboundLeadResult {
+  outcome: InboundLeadResultOutcome;
+  /** @nullable */
+  lead_id: string | null;
+  /** @nullable */
+  reason: string | null;
+  visible_in_queue: boolean;
+  /** @nullable */
+  lead_status: string | null;
+  /**
+     * Stored 0-100 score
+     * @nullable
+     */
+  score: number | null;
+  /** Deprecated; use outcome */
   status: InboundLeadResultStatus;
-  lead_id: string;
 }
 
 export type LeadQueueActionAction = typeof LeadQueueActionAction[keyof typeof LeadQueueActionAction];
@@ -1917,7 +1964,11 @@ export const LeadRadarDetailsLeadType = {
 
 export interface LeadRadarDetails {
   lead_type: LeadRadarDetailsLeadType;
-  score: number;
+  score?: number;
+  lead_score?: number;
+  score_reasons?: string[];
+  /** @nullable */
+  audit_url?: string | null;
   signal_summary: string;
   talking_points: string[];
   source: string;

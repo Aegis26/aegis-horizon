@@ -1504,12 +1504,17 @@ paths:
               $ref: "#/components/schemas/InboundLeadInput"
       responses:
         "201":
-          description: Created
+          description: New lead created and queued
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InboundLeadResult" }
         "200":
-          description: Updated
+          description: Existing lead (queued, already_queued or already_claimed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboundLeadResult" }
+        "409":
+          description: Existing lead rejected (deleted or dismissed in Horizon; send a newer detected_at to re-qualify)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InboundLeadResult" }
@@ -3661,7 +3666,8 @@ components:
     InboundLeadInput:
       type: object
       additionalProperties: false
-      required: [external_id, lead_type, company_name, source, signal_summary, score, detected_at]
+      required: [external_id, lead_type, company_name, source, signal_summary, detected_at]
+      description: Send lead_score (0-100) or the legacy score (1-10); at least one is required.
       properties:
         external_id: { type: string, minLength: 1, maxLength: 200 }
         lead_type: { type: string, enum: [web_dev, cyber, both] }
@@ -3682,7 +3688,21 @@ components:
           maxLength: 2000
           description: Page where the contact details were verified. Provenance only; keep citations out of talking_points.
         signal_summary: { type: string, minLength: 1, maxLength: 4000 }
-        score: { type: integer, minimum: 1, maximum: 10 }
+        score:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: Legacy 1-10 score. Stored as score x 10 on the 0-100 scale. Ignored for ranking when lead_score is sent.
+        lead_score: { type: integer, minimum: 0, maximum: 100, description: 0-100 lead score }
+        score_reasons:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 500 }
+        audit_url:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: Link to the Radar audit/report for this lead.
         suggested_offer: { type: string, maxLength: 2000 }
         talking_points:
           type: array
@@ -3691,10 +3711,15 @@ components:
         detected_at: { type: string, format: date-time }
     InboundLeadResult:
       type: object
-      required: [status, lead_id]
+      required: [outcome, lead_id, reason, visible_in_queue, lead_status, score, status]
       properties:
-        status: { type: string, enum: [created, updated] }
-        lead_id: { type: string, format: uuid }
+        outcome: { type: string, enum: [queued, already_queued, already_claimed, rejected] }
+        lead_id: { type: ["string", "null"], format: uuid }
+        reason: { type: ["string", "null"] }
+        visible_in_queue: { type: boolean }
+        lead_status: { type: ["string", "null"] }
+        score: { type: ["integer", "null"], description: Stored 0-100 score }
+        status: { type: string, enum: [created, updated], description: Deprecated; use outcome }
     LeadQueueAction:
       type: object
       additionalProperties: false
@@ -3764,10 +3789,13 @@ components:
             $ref: "#/components/schemas/LeadQueueMember"
     LeadRadarDetails:
       type: object
-      required: [lead_type, score, signal_summary, talking_points, source, detected_at, note]
+      required: [lead_type, signal_summary, talking_points, source, detected_at, note]
       properties:
         lead_type: { type: string, enum: [web_dev, cyber, both] }
         score: { type: integer }
+        lead_score: { type: integer }
+        score_reasons: { type: array, items: { type: string } }
+        audit_url: { type: ["string", "null"] }
         signal_summary: { type: string }
         talking_points: { type: array, items: { type: string } }
         source: { type: string }

@@ -11,7 +11,7 @@ This API lets other Aegis apps, such as Aegis Nexis (the AI receptionist), send 
 | `POST` | `/api/v1/contacts/upsert` | `contacts:write` | Create a contact or update the matching one |
 | `POST` | `/api/v1/activities` | `activities:write` | Log a call on a contact |
 
-Horizon also has the older Lead Radar endpoint (`POST /api/v1/inbound/leads`, `X-API-Key` header, configured by server environment) and a lead batch endpoint (`POST /api/orgs/{orgId}/leads/batch`, `leads:write`). They are separate from this API and are not covered here.
+Lead Radar uses its own endpoint, `POST /api/v1/inbound/leads`, documented in [Lead Radar intake](#lead-radar-intake) at the end of this page. The lead batch endpoint (`POST /api/orgs/{orgId}/leads/batch`, `leads:write`) is separate and not covered here.
 
 ---
 
@@ -252,3 +252,109 @@ For each completed call:
 1. `POST /api/v1/contacts/upsert` with the caller's phone (and any name, email, company, address, tags collected). Keep the returned `contact.id`.
 2. `POST /api/v1/activities` with `contact_id`, the Nexis call ID as `external_id`, and the call details.
 3. When a transcript or recording becomes available later, send the same activity again with the same `external_id` and the new URLs.
+
+---
+
+## Lead Radar intake
+
+`POST https://aegishz.com/api/v1/inbound/leads`
+
+Sends one scored lead into the shared **Lead Queue** of the organization configured on the server. Every member of that organization sees it in **Lead Queue → Queued** until someone claims it or a manager assigns it. Intake never creates Accounts or contacts; an Account is matched or created only when a person claims the lead.
+
+### Authentication and limits
+
+- Header `X-API-Key: <LEAD_RADAR_KEY>` (the server's `INBOUND_LEADS_API_KEY`). Not the `aegis_` Bearer tokens above.
+- `Content-Type: application/json`, 64 KB max, 120 requests per minute (`429` with `Retry-After`).
+- `GET /api/v1/inbound/health` with the same header returns `{"ok": true}`.
+
+### Request body
+
+Unknown fields are rejected.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `external_id` | string | yes | Radar's stable ID for the lead, 1–200 chars. **Reuse it on every re-send**; never mint a new one for the same lead |
+| `lead_type` | string | yes | `web_dev`, `cyber`, or `both` |
+| `company_name` | string | yes | 1–300 chars |
+| `source` | string | yes | Radar source name, 1–200 chars |
+| `signal_summary` | string | yes | 1–4000 chars |
+| `detected_at` | string | yes | ISO 8601 with timezone. Also decides re-qualification (see outcomes) |
+| `lead_score` | integer | one of `lead_score`/`score` | **0–100.** Preferred |
+| `score` | integer | one of `lead_score`/`score` | Legacy **1–10** (existing cyber leads). Stored and ranked as `score × 10`. Ignored for ranking when `lead_score` is also sent |
+| `score_reasons` | string[] | no | Up to 20 reasons, each 1–500 chars. Shown as "Why this score" |
+| `audit_url` | string | no | `http`/`https` link to the Radar audit/report. Shown as "Open audit" |
+| `website` | string | no | `http`/`https` URL. Used to flag an existing Account |
+| `city`, `state`, `industry` | string | no | Up to 200 chars each |
+| `employee_estimate` | integer | no | ≥ 0 |
+| `contact_name` | string | no | Verified person. Omit when there is no named person |
+| `contact_email` | string | no | Valid email |
+| `contact_phone` | string | no | Up to 80 chars |
+| `contact_source_url` | string | no | Page where the contact details were verified |
+| `source_url` | string | no | Page where the signal was found |
+| `suggested_offer` | string | no | Up to 2000 chars |
+| `talking_points` | string[] | no | Up to 30, each 1–1000 chars. Put citations in `source_url`/`contact_source_url`, not here |
+
+### Response
+
+Every response from `/leads` has this shape:
+
+```json
+{
+  "outcome": "queued",
+  "lead_id": "6f1c2a8e-1b7d-4c1e-9a2f-6d3b8e4f7a10",
+  "reason": "created",
+  "visible_in_queue": true,
+  "lead_status": "queued",
+  "score": 87,
+  "status": "created"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | `queued`, `already_queued`, `already_claimed`, or `rejected` |
+| `lead_id` | Horizon lead ID. Stable across re-sends. `null` only when the request itself was rejected (bad key, bad body, rate limit) |
+| `reason` | Why, for every outcome except `already_queued` (`null`). Values below |
+| `visible_in_queue` | `true` when the lead is in the shared Queued view right now |
+| `lead_status` | Horizon status: `queued`, `working`, `qualified`, `dismissed`, … |
+| `score` | Stored score on the 0–100 scale |
+| `status` | Deprecated (`created`/`updated`). Use `outcome` |
+
+| HTTP | `outcome` | `reason` | Meaning | What Radar should do |
+| --- | --- | --- | --- | --- |
+| 201 | `queued` | `created` | New lead added to the queue | Nothing |
+| 200 | `queued` | `requalified_after_deleted` / `requalified_after_dismissed` | Lead had been deleted or dismissed in Horizon; this send's `detected_at` is newer, so it is back in the queue with the same ID, unclaimed | Nothing |
+| 200 | `queued` | `added_to_queue` | Lead existed but was unclaimed and outside the queue (older record); now queued | Nothing |
+| 200 | `already_queued` | `null` | Already waiting in the queue. Empty fields were filled; score and summary refreshed | Nothing |
+| 200 | `already_claimed` | `claimed_or_assigned` / `converted_to_opportunity` | A person owns it. Empty fields were filled; never re-queued, nothing a person entered is overwritten | Do not resend unless the lead changes |
+| 409 | `rejected` | `deleted_in_horizon: removed <time>; send a newer detected_at to re-qualify` (or `dismissed_in_horizon: …`) | A person deleted or dismissed it after this signal. Nothing was changed | Only resend with the **same** `external_id` and a `detected_at` later than `<time>` when there is a genuinely new signal |
+| 400 | `rejected` | `validation_failed`, `invalid_json`, `invalid_content_type` | Body problem; `errors: [{field, message}]` lists each | Fix the body |
+| 401 | `rejected` | `unauthorized` | Wrong or missing `X-API-Key` | Fix the key |
+| 429 | `rejected` | `rate_limited` | Over 120/min | Wait `Retry-After` seconds, retry |
+| 503 | — | — | `{"error": "Lead intake unavailable; retry later"}` | Retry with backoff, same body |
+
+Re-sends only fill fields that are empty in Horizon. Names, emails, phones and notes a person entered are never overwritten. Re-queueing clears the claim and removes a link to an Account that has since been deleted; it keeps the lead ID, contact details and edits.
+
+### Example
+
+```bash
+curl -sS -X POST https://aegishz.com/api/v1/inbound/leads \
+  -H "X-API-Key: $LEAD_RADAR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "external_id": "radar-7f3a91",
+    "lead_type": "cyber",
+    "company_name": "Example Pediatrics PLLC",
+    "website": "https://examplepeds.com",
+    "city": "San Antonio",
+    "state": "TX",
+    "source": "hhs_breach_portal",
+    "source_url": "https://ocrportal.hhs.gov/ocr/breach",
+    "signal_summary": "Reported a 455-record breach on Nov 20.",
+    "lead_score": 87,
+    "score_reasons": ["Breach disclosed in the last 30 days", "No security vendor listed"],
+    "audit_url": "https://radar.example.com/audits/7f3a91",
+    "contact_phone": "+12105550100",
+    "detected_at": "2026-12-04T15:00:00Z"
+  }'
+```

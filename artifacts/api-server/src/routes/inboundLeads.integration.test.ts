@@ -120,9 +120,12 @@ test("Radar intake creates, matches, updates and protects tenant boundaries", {
     assert.equal((await post({ ...body, score: 12 })).status, 400);
     let response = await post();
     assert.equal(response.status, 201);
-    const created = await response.json() as { lead_id: string; status: string };
-    assert.deepEqual(Object.keys(created).sort(), ["lead_id", "status"]);
+    const created = await response.json() as { lead_id: string; status: string; outcome: string; visible_in_queue: boolean; score: number };
+    assert.deepEqual(Object.keys(created).sort(), ["lead_id", "lead_status", "outcome", "reason", "score", "status", "visible_in_queue"]);
     assert.equal(created.status, "created");
+    assert.equal(created.outcome, "queued");
+    assert.equal(created.visible_in_queue, true);
+    assert.equal(created.score, 80);
     let row = (await pool.query("SELECT * FROM leads WHERE id=$1", [created.lead_id])).rows[0];
     assert.equal(row.org_id, orgId);
     assert.equal(row.assigned_to_user_id, null);
@@ -136,10 +139,11 @@ test("Radar intake creates, matches, updates and protects tenant boundaries", {
     assert.equal(Number((await pool.query("SELECT count(*) FROM contacts WHERE org_id=$1", [orgId])).rows[0].count), 0);
     response = await post({ ...body, company_name: "Do not rename", score: 10, signal_summary: "Updated signal.", talking_points: ["Updated point"] });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), {status: "updated", lead_id: created.lead_id});
+    assert.deepEqual(await response.json(), {status: "updated", lead_id: created.lead_id, outcome: "already_queued",
+      reason: null, visible_in_queue: true, lead_status: "queued", score: 100});
     row = (await pool.query("SELECT * FROM leads WHERE id=$1", [created.lead_id])).rows[0];
     assert.equal(row.company, body.company_name);
-    assert.equal(row.score, 10);
+    assert.equal(row.score, 100);
     assert.equal(row.metadata.leadRadar.signal_summary, "Updated signal.");
     assert.deepEqual(row.metadata.leadRadar.talking_points, ["Updated point"]);
     // Only same-org domain matches are flagged, without entity creation.
@@ -168,7 +172,7 @@ test("Radar intake creates, matches, updates and protects tenant boundaries", {
     await pool.query("UPDATE inbound_lead_rate SET window_start=now()-interval '61 seconds' WHERE org_id=$1", [orgId]);
     assert.equal((await fetch(`${base}/health`, { headers: { "X-API-Key": key } })).status, 200);
     const logs = (await pool.query("SELECT * FROM inbound_lead_log WHERE org_id=$1", [orgId])).rows;
-    for (const result of ["created", "updated", "invalid_body", "healthy", "rate_limited"]) {
+    for (const result of ["queued", "already_queued", "invalid_body", "healthy", "rate_limited"]) {
       assert.ok(logs.some((l) => l.result === result), `missing log result ${result}`);
     }
     assert.ok(!JSON.stringify(logs).includes(key));

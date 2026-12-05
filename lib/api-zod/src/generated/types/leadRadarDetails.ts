@@ -9,7 +9,11 @@ import type { LeadRadarDetailsLeadType } from './leadRadarDetailsLeadType';
 
 export interface LeadRadarDetails {
   lead_type: LeadRadarDetailsLeadType;
-  score: number;
+  score?: number;
+  lead_score?: number;
+  score_reasons?: string[];
+  /** @nullable */
+  audit_url?: string | null;
   signal_summary: string;
   talking_points: string[];
   source: string;

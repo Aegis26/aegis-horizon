@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, leads, accounts, contacts, orgUsers, users, auditEvents, activities, tasks, type Lead } from "@workspace/db";
 import { appendAuditEvent } from "./audit";
-import { websiteDomain } from "./inboundLeads";
+import { isVisibleInQueue, radarScore100, websiteDomain } from "./inboundLeads";
 import { GENERAL_CONTACT, GENERAL_CONTACT_KIND, splitPersonName } from "./radarContacts";
 import type { InboundLeadInput, LeadQueueAction, LeadQueueResult } from "@workspace/api-zod";
 
@@ -61,18 +61,19 @@ export async function listQueue(orgId: string, role: string, status: string): Pr
   const rows = await db.select().from(leads).where(and(
     eq(leads.orgId, orgId), eq(leads.isActive, true),
     sql`${leads.metadata}->'leadQueue' IS NOT NULL`,
-  )).orderBy(desc(leads.score), desc(leads.createdAt), leads.id);
+  )).orderBy(desc(leads.createdAt), leads.id);
   const members = await membersFor(orgId);
   const names = new Map(members.map(m => [m.id, memberName(m)]));
   const orgAccounts = await db.select({name: accounts.name, website: accounts.website}).from(accounts)
     .where(and(eq(accounts.orgId, orgId), eq(accounts.isActive, true))).orderBy(accounts.createdAt, accounts.id);
-  const selected = rows.filter(l => status === "assigned" ? !!l.assignedToUserId : l.status === status && !l.assignedToUserId);
+  const selected = rows.filter(l => status === "assigned" ? !!l.assignedToUserId
+    : status === "queued" ? isVisibleInQueue(l) : l.status === status && !l.assignedToUserId);
   const events = selected.length ? await db.select().from(auditEvents).where(and(
     eq(auditEvents.orgId, orgId), eq(auditEvents.entityType, "lead"), sql`${auditEvents.action} LIKE 'lead.queue.%'`,
     sql`${auditEvents.entityId} IN (${sql.join(selected.map(l => sql`${l.id}`), sql`,`)})`,
   )).orderBy(desc(auditEvents.createdAt)) : [];
   return {
-    totalQueued: rows.filter(l => l.status === "queued" && !l.assignedToUserId).length,
+    totalQueued: rows.filter(isVisibleInQueue).length,
     canManage: manage,
     members: manage ? members.map(m => ({id: m.id, name: memberName(m)})) : [],
     items: await Promise.all(selected.map(async l => {
@@ -80,7 +81,8 @@ export async function listQueue(orgId: string, role: string, status: string): Pr
       const domain = websiteDomain(radar?.website);
       const existing = domain ? orgAccounts.find(a => websiteDomain(a.website) === domain) : undefined;
       return {
-        id: l.id, company: l.company ?? radar?.company_name ?? "", score: l.score, status: l.status,
+        // One 0-100 scale for ranking: legacy 1-10 Radar scores are x10.
+        id: l.id, company: l.company ?? radar?.company_name ?? "", score: radarScore100(radar, l.score), status: l.status,
         queuedAt: queue.queuedAt ?? l.createdAt.toISOString(),
         assignedToName: l.assignedToUserId ? names.get(l.assignedToUserId) ?? "Former member" : null,
         existingAccountName: existing?.name ?? null,

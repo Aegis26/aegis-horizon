@@ -1,3 +1,4 @@
+import { radarScore, SCORE_FILTER_STEPS } from "@/lib/lead-queue";
 import { useEffect, useState } from "react";
 import {
   useListLeads, getListLeadsQueryKey,
@@ -82,7 +83,7 @@ export default function Leads() {
   const visibleLeads = (leads ?? []).filter((lead) =>
     (!radarOnly || lead.source === "Lead Radar") &&
     (radarType === "all" || lead.leadRadar?.lead_type === radarType) &&
-    (radarMinScore === "0" || (lead.leadRadar?.score ?? -1) >= Number(radarMinScore)));
+    (radarMinScore === "0" || (radarScore(lead.leadRadar) ?? -1) >= Number(radarMinScore)));
   const { data: rules } = useListLeadScoringRules(orgId, {
     query: {
       enabled: !!orgId,
@@ -192,7 +193,7 @@ export default function Leads() {
               <div><Label htmlFor="radar-score">Radar score at least</Label>
                 <select id="radar-score" className="block rounded border bg-background p-2" value={radarMinScore} onChange={(e) => setRadarMinScore(e.target.value)}>
                   <option value="0">Any score</option>
-                  {Array.from({ length: 10 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+                  {SCORE_FILTER_STEPS.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </div>
             </div>
@@ -260,7 +261,7 @@ export default function Leads() {
                       {visibleLeads.map((lead) => (
                         <TableRow key={lead.id}>
                           <TableCell className="font-medium text-foreground">{lead.firstName} {lead.lastName}
-                            {lead.leadRadar && <div className="mt-1 flex flex-wrap gap-1"><Badge variant="outline">Lead Radar</Badge><Badge variant="outline">{lead.leadRadar.lead_type === "web_dev" ? "Web development" : lead.leadRadar.lead_type === "cyber" ? "Cybersecurity" : "Both"}</Badge><Badge variant="outline">{lead.leadRadar.score}/10</Badge></div>}
+                            {lead.leadRadar && <div className="mt-1 flex flex-wrap gap-1"><Badge variant="outline">Lead Radar</Badge><Badge variant="outline">{lead.leadRadar.lead_type === "web_dev" ? "Web development" : lead.leadRadar.lead_type === "cyber" ? "Cybersecurity" : "Both"}</Badge><Badge variant="outline">{radarScore(lead.leadRadar) ?? "—"}/100</Badge></div>}
                           </TableCell>
                           <TableCell className="text-muted-foreground">{lead.company ?? "—"}</TableCell>
                           <TableCell>
@@ -461,7 +462,7 @@ function LeadFormDialog({ orgId, lead, onClose, onSave, onTransfer, pending }: {
         <DialogHeader><DialogTitle className="font-display">{lead ? "Edit lead" : "Add lead"}</DialogTitle></DialogHeader>
         {lead?.leadRadar && (
           <section className="min-w-0 space-y-3 break-words rounded border border-primary/30 bg-primary/5 p-4 [overflow-wrap:anywhere]" aria-label="Lead Radar details">
-            <div className="flex flex-wrap gap-2"><Badge>Lead Radar</Badge><Badge variant="outline">{lead.leadRadar.score}/10</Badge><Badge variant="outline">{lead.leadRadar.lead_type === "web_dev" ? "Web development" : lead.leadRadar.lead_type === "cyber" ? "Cybersecurity" : "Both"}</Badge></div>
+            <div className="flex flex-wrap gap-2"><Badge>Lead Radar</Badge><Badge variant="outline">{radarScore(lead.leadRadar) ?? "—"}/100</Badge><Badge variant="outline">{lead.leadRadar.lead_type === "web_dev" ? "Web development" : lead.leadRadar.lead_type === "cyber" ? "Cybersecurity" : "Both"}</Badge></div>
             <p className="text-sm">{lead.leadRadar.signal_summary}</p>
             {lead.leadRadar.suggested_offer && <p className="text-sm"><strong>Suggested offer: </strong>{lead.leadRadar.suggested_offer}</p>}
             {lead.leadRadar.talking_points.length > 0 && (

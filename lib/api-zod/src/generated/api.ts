@@ -2110,6 +2110,15 @@ export const ingestInboundLeadBodySignalSummaryMax = 4000;
 
 export const ingestInboundLeadBodyScoreMax = 10;
 
+export const ingestInboundLeadBodyLeadScoreMin = 0;
+export const ingestInboundLeadBodyLeadScoreMax = 100;
+
+export const ingestInboundLeadBodyScoreReasonsItemMax = 500;
+
+export const ingestInboundLeadBodyScoreReasonsMax = 20;
+
+export const ingestInboundLeadBodyAuditUrlMax = 2000;
+
 export const ingestInboundLeadBodySuggestedOfferMax = 2000;
 
 export const ingestInboundLeadBodyTalkingPointsItemMax = 1000;
@@ -2134,15 +2143,23 @@ export const IngestInboundLeadBody = zod.object({
   "source_url": zod.string().url().max(ingestInboundLeadBodySourceUrlMax).optional(),
   "contact_source_url": zod.string().url().max(ingestInboundLeadBodyContactSourceUrlMax).optional().describe('Page where the contact details were verified. Provenance only; keep citations out of talking_points.'),
   "signal_summary": zod.string().min(1).max(ingestInboundLeadBodySignalSummaryMax),
-  "score": zod.number().int().min(1).max(ingestInboundLeadBodyScoreMax),
+  "score": zod.number().int().min(1).max(ingestInboundLeadBodyScoreMax).optional().describe('Legacy 1-10 score. Stored as score x 10 on the 0-100 scale. Ignored for ranking when lead_score is sent.'),
+  "lead_score": zod.number().int().min(ingestInboundLeadBodyLeadScoreMin).max(ingestInboundLeadBodyLeadScoreMax).optional().describe('0-100 lead score'),
+  "score_reasons": zod.array(zod.string().min(1).max(ingestInboundLeadBodyScoreReasonsItemMax)).max(ingestInboundLeadBodyScoreReasonsMax).optional(),
+  "audit_url": zod.string().url().max(ingestInboundLeadBodyAuditUrlMax).optional().describe('Link to the Radar audit\/report for this lead.'),
   "suggested_offer": zod.string().max(ingestInboundLeadBodySuggestedOfferMax).optional(),
   "talking_points": zod.array(zod.string().min(1).max(ingestInboundLeadBodyTalkingPointsItemMax)).max(ingestInboundLeadBodyTalkingPointsMax).optional(),
   "detected_at": zod.coerce.date()
-})
+}).describe('Send lead_score (0-100) or the legacy score (1-10); at least one is required.')
 
 export const IngestInboundLeadResponse = zod.object({
-  "status": zod.enum(['created', 'updated']),
-  "lead_id": zod.string().uuid()
+  "outcome": zod.enum(['queued', 'already_queued', 'already_claimed', 'rejected']),
+  "lead_id": zod.string().uuid().nullable(),
+  "reason": zod.string().nullable(),
+  "visible_in_queue": zod.boolean(),
+  "lead_status": zod.string().nullable(),
+  "score": zod.number().int().nullable().describe('Stored 0-100 score'),
+  "status": zod.enum(['created', 'updated']).describe('Deprecated; use outcome')
 })
 
 
@@ -2187,6 +2204,15 @@ export const listLeadQueueResponseItemsItemRadarSignalSummaryMax = 4000;
 
 export const listLeadQueueResponseItemsItemRadarScoreMax = 10;
 
+export const listLeadQueueResponseItemsItemRadarLeadScoreMin = 0;
+export const listLeadQueueResponseItemsItemRadarLeadScoreMax = 100;
+
+export const listLeadQueueResponseItemsItemRadarScoreReasonsItemMax = 500;
+
+export const listLeadQueueResponseItemsItemRadarScoreReasonsMax = 20;
+
+export const listLeadQueueResponseItemsItemRadarAuditUrlMax = 2000;
+
 export const listLeadQueueResponseItemsItemRadarSuggestedOfferMax = 2000;
 
 export const listLeadQueueResponseItemsItemRadarTalkingPointsItemMax = 1000;
@@ -2222,11 +2248,14 @@ export const ListLeadQueueResponse = zod.object({
   "source_url": zod.string().url().max(listLeadQueueResponseItemsItemRadarSourceUrlMax).optional(),
   "contact_source_url": zod.string().url().max(listLeadQueueResponseItemsItemRadarContactSourceUrlMax).optional().describe('Page where the contact details were verified. Provenance only; keep citations out of talking_points.'),
   "signal_summary": zod.string().min(1).max(listLeadQueueResponseItemsItemRadarSignalSummaryMax),
-  "score": zod.number().int().min(1).max(listLeadQueueResponseItemsItemRadarScoreMax),
+  "score": zod.number().int().min(1).max(listLeadQueueResponseItemsItemRadarScoreMax).optional().describe('Legacy 1-10 score. Stored as score x 10 on the 0-100 scale. Ignored for ranking when lead_score is sent.'),
+  "lead_score": zod.number().int().min(listLeadQueueResponseItemsItemRadarLeadScoreMin).max(listLeadQueueResponseItemsItemRadarLeadScoreMax).optional().describe('0-100 lead score'),
+  "score_reasons": zod.array(zod.string().min(1).max(listLeadQueueResponseItemsItemRadarScoreReasonsItemMax)).max(listLeadQueueResponseItemsItemRadarScoreReasonsMax).optional(),
+  "audit_url": zod.string().url().max(listLeadQueueResponseItemsItemRadarAuditUrlMax).optional().describe('Link to the Radar audit\/report for this lead.'),
   "suggested_offer": zod.string().max(listLeadQueueResponseItemsItemRadarSuggestedOfferMax).optional(),
   "talking_points": zod.array(zod.string().min(1).max(listLeadQueueResponseItemsItemRadarTalkingPointsItemMax)).max(listLeadQueueResponseItemsItemRadarTalkingPointsMax).optional(),
   "detected_at": zod.coerce.date()
-}),
+}).describe('Send lead_score (0-100) or the legacy score (1-10); at least one is required.'),
   "activities": zod.array(zod.object({
   "id": zod.string(),
   "action": zod.string(),
@@ -2276,7 +2305,10 @@ export const ListLeadsQueryParams = zod.object({
 export const ListLeadsResponseItem = zod.object({
   "leadRadar": zod.object({
   "lead_type": zod.enum(['web_dev', 'cyber', 'both']),
-  "score": zod.number().int(),
+  "score": zod.number().int().optional(),
+  "lead_score": zod.number().int().optional(),
+  "score_reasons": zod.array(zod.string()).optional(),
+  "audit_url": zod.string().nullish(),
   "signal_summary": zod.string(),
   "talking_points": zod.array(zod.string()),
   "source": zod.string(),
@@ -2351,7 +2383,10 @@ export const CreateLeadBody = zod.object({
 export const CreateLeadResponse = zod.object({
   "leadRadar": zod.object({
   "lead_type": zod.enum(['web_dev', 'cyber', 'both']),
-  "score": zod.number().int(),
+  "score": zod.number().int().optional(),
+  "lead_score": zod.number().int().optional(),
+  "score_reasons": zod.array(zod.string()).optional(),
+  "audit_url": zod.string().nullish(),
   "signal_summary": zod.string(),
   "talking_points": zod.array(zod.string()),
   "source": zod.string(),
@@ -2431,7 +2466,10 @@ export const UpdateLeadBody = zod.object({
 export const UpdateLeadResponse = zod.object({
   "leadRadar": zod.object({
   "lead_type": zod.enum(['web_dev', 'cyber', 'both']),
-  "score": zod.number().int(),
+  "score": zod.number().int().optional(),
+  "lead_score": zod.number().int().optional(),
+  "score_reasons": zod.array(zod.string()).optional(),
+  "audit_url": zod.string().nullish(),
   "signal_summary": zod.string(),
   "talking_points": zod.array(zod.string()),
   "source": zod.string(),

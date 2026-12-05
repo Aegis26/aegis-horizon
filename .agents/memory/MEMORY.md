@@ -14,5 +14,5 @@
 - [Commission policy](commission-policy.md) — Owner-only configuration/team visibility; snapshots are not retroactively recalculated or duplicated on reclose.
 - [Member display names](member-display-names.md) — Owner-managed names are workspace-specific, never global identity edits.
 - [API test bundling](api-integration-test-bundling.md) — full-app tests need ESM and external logging/Stripe packages, not standalone CommonJS bundles.
-- [Lead Radar policy](inbound-leads-policy.md) — server-configured Aegis organization only; unassigned management-only leads; future hashed per-org keys are out of scope.
+- [Lead Radar policy](inbound-leads-policy.md) — server-configured Aegis org only; explicit re-send outcomes; deleted/dismissed re-queue only on newer detected_at; 0-100 scores.
 - [External API for Nexis](external-api-nexis.md) — /api/v1 uses per-org api_tokens with scoped permissions; phone-first matching; external_id + Idempotency-Key dedupe.

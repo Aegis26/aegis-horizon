@@ -47,3 +47,9 @@ set the flag and tag activities with metadata source `lead_radar`.
 - No person name → one labelled "Main Office" general contact (`contactKind: general_office`); never split a company name into a fake person.
 - Production has no DB access path (no TCP proxy; don't add one). One-off record repairs run as guarded, ledgered startup fixes (`lead_radar_data_fixes` table) and report IDs/field names only via Railway deploy logs.
 - Older production Radar leads may carry contact info only inside talking points, with structured contact fields empty — verify via a diagnostic before assuming stored fields exist.
+
+## Re-send outcomes (decided 2026-12-05)
+- Intake response reports `outcome` (queued / already_queued / already_claimed / rejected) + reason; `visible_in_queue` must use the same predicate as the Queued view.
+- Deleted or dismissed leads are a person's decision: a re-send re-queues them only when its `detected_at` is newer than the deletion/dismissal; otherwise 409 rejected and nothing is written.
+- **Why:** plain "200 updated" hid that 19 resent leads were bulk-deleted; user asked for provable outcomes without undoing claims.
+- Scores: `lead_score` 0-100 preferred; legacy `score` 1-10 stored/ranked as x10. Keep one 0-100 scale everywhere.

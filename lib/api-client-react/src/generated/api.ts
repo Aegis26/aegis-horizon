@@ -77,6 +77,8 @@ import type {
   EmailThread,
   EntityRunRequest,
   ErrorEnvelope,
+  ExportLeadQueueCsvParams,
+  ExportLeadsCsvParams,
   FeatureEntitlement,
   FeatureGateError,
   FeatureSelection,
@@ -6041,6 +6043,95 @@ export function useListLeadQueue<TData = Awaited<ReturnType<typeof listLeadQueue
 
 
 
+export const getExportLeadQueueCsvUrl = (orgId: string,
+    params?: ExportLeadQueueCsvParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/orgs/${orgId}/lead-queue/export?${stringifiedParams}` : `/api/orgs/${orgId}/lead-queue/export`
+}
+
+/**
+ * @summary Export the filtered lead queue as CSV (logged as an audit event)
+ */
+export const exportLeadQueueCsv = async (orgId: string,
+    params?: ExportLeadQueueCsvParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportLeadQueueCsvUrl(orgId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportLeadQueueCsvQueryKey = (orgId: string,
+    params?: ExportLeadQueueCsvParams,) => {
+    return [
+    `/api/orgs/${orgId}/lead-queue/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportLeadQueueCsvQueryOptions = <TData = Awaited<ReturnType<typeof exportLeadQueueCsv>>, TError = ErrorType<void>>(orgId: string,
+    params?: ExportLeadQueueCsvParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportLeadQueueCsv>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportLeadQueueCsvQueryKey(orgId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportLeadQueueCsv>>> = ({ signal }) => exportLeadQueueCsv(orgId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: orgId !== null && orgId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportLeadQueueCsv>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportLeadQueueCsvQueryResult = NonNullable<Awaited<ReturnType<typeof exportLeadQueueCsv>>>
+export type ExportLeadQueueCsvQueryError = ErrorType<void>
+
+
+/**
+ * @summary Export the filtered lead queue as CSV (logged as an audit event)
+ */
+
+export function useExportLeadQueueCsv<TData = Awaited<ReturnType<typeof exportLeadQueueCsv>>, TError = ErrorType<void>>(
+ orgId: string,
+    params?: ExportLeadQueueCsvParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportLeadQueueCsv>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportLeadQueueCsvQueryOptions(orgId,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getActOnLeadQueueUrl = (orgId: string,
     leadId: string,) => {
 
@@ -6108,6 +6199,95 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getActOnLeadQueueMutationOptions(options));
     }
+
+export const getExportLeadsCsvUrl = (orgId: string,
+    params?: ExportLeadsCsvParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/orgs/${orgId}/leads/export?${stringifiedParams}` : `/api/orgs/${orgId}/leads/export`
+}
+
+/**
+ * @summary Export the filtered leads list as CSV (logged as an audit event)
+ */
+export const exportLeadsCsv = async (orgId: string,
+    params?: ExportLeadsCsvParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportLeadsCsvUrl(orgId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportLeadsCsvQueryKey = (orgId: string,
+    params?: ExportLeadsCsvParams,) => {
+    return [
+    `/api/orgs/${orgId}/leads/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportLeadsCsvQueryOptions = <TData = Awaited<ReturnType<typeof exportLeadsCsv>>, TError = ErrorType<void>>(orgId: string,
+    params?: ExportLeadsCsvParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportLeadsCsv>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportLeadsCsvQueryKey(orgId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportLeadsCsv>>> = ({ signal }) => exportLeadsCsv(orgId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: orgId !== null && orgId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportLeadsCsv>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportLeadsCsvQueryResult = NonNullable<Awaited<ReturnType<typeof exportLeadsCsv>>>
+export type ExportLeadsCsvQueryError = ErrorType<void>
+
+
+/**
+ * @summary Export the filtered leads list as CSV (logged as an audit event)
+ */
+
+export function useExportLeadsCsv<TData = Awaited<ReturnType<typeof exportLeadsCsv>>, TError = ErrorType<void>>(
+ orgId: string,
+    params?: ExportLeadsCsvParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportLeadsCsv>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportLeadsCsvQueryOptions(orgId,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListLeadsUrl = (orgId: string,
     params?: ListLeadsParams,) => {

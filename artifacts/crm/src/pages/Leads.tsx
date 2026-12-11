@@ -7,9 +7,9 @@ import {
   useCreateLeadScoringRule, useUpdateLeadScoringRule, useDeleteLeadScoringRule,
   getListOpportunitiesQueryKey, getListAccountsQueryKey,
   useGetConversionPrediction, getGetConversionPredictionQueryKey,
-  useRecomputeConversionPrediction
+  useRecomputeConversionPrediction, exportLeadsCsv
 } from "@workspace/api-client-react";
-import type { Lead, LeadCreate, LeadScoringRule, SegmentCondition } from "@workspace/api-client-react";
+import type { ExportLeadsCsvLeadType, Lead, LeadCreate, LeadScoringRule, SegmentCondition } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useOrgStore } from "@/store/org-store";
 import { useLocation } from "wouter";
@@ -24,9 +24,10 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, UserPlus, Sparkles, Trash2, Pencil, ArrowUpRight, RefreshCw, CloudOff, Cloud, LoaderCircle } from "lucide-react";
+import { Plus, UserPlus, Sparkles, Trash2, Pencil, ArrowUpRight, RefreshCw, CloudOff, Cloud, LoaderCircle, Download } from "lucide-react";
 import { formatDate, formatPredictionPercentage } from "@/lib/format";
 import { useOfflineLeads } from "@/hooks/use-offline-leads";
+import { useCsvExport } from "@/hooks/use-csv-export";
 import { subscribeToLeadQueue } from "@/lib/offline-leads";
 import { useWindowAuth } from "@/components/auth/WindowAuthProvider";
 import { TransferOwnerField } from "@/components/owner/TransferOwnerField";
@@ -80,6 +81,12 @@ export default function Leads() {
     },
   });
   const radarFiltering = radarOnly || radarType !== "all" || radarMinScore !== "0";
+  const csv = useCsvExport();
+  const exportCsv = () => csv.run(() => exportLeadsCsv(orgId, {
+    ...(radarOnly ? { radarOnly: true } : {}),
+    ...(radarType !== "all" ? { leadType: radarType as ExportLeadsCsvLeadType } : {}),
+    ...(radarMinScore !== "0" ? { minScore: Number(radarMinScore) } : {}),
+  }, { responseType: "blob" }), "leads");
   const visibleLeads = (leads ?? []).filter((lead) =>
     (!radarOnly || lead.source === "Lead Radar") &&
     (radarType === "all" || lead.leadRadar?.lead_type === radarType) &&
@@ -135,6 +142,15 @@ export default function Leads() {
           <p className="text-sm text-muted-foreground">Score, route, and qualify inbound leads.</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            className="gap-2 flex-1 sm:flex-none"
+            data-testid="button-export-csv"
+            disabled={!orgId || csv.exporting || !connectionAvailable || !leads}
+            onClick={() => void exportCsv()}
+          >
+            <Download className="h-4 w-4" /> {csv.exporting ? "Exporting..." : "Export CSV"}
+          </Button>
           <Button
             variant="outline"
             className="gap-2 flex-1 sm:flex-none"

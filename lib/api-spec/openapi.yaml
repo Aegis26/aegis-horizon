@@ -1538,6 +1538,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LeadQueueResult"
+  /orgs/{orgId}/lead-queue/export:
+    get:
+      operationId: exportLeadQueueCsv
+      tags: [sales]
+      summary: Export the filtered lead queue as CSV (logged as an audit event)
+      parameters:
+        - $ref: "#/components/parameters/OrgId"
+        - name: status
+          in: query
+          schema: { type: string, enum: [queued, dismissed, assigned], default: queued }
+        - name: leadType
+          in: query
+          required: false
+          schema: { type: string, enum: [web_dev, cyber, both] }
+        - name: minScore
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 100 }
+        - name: source
+          in: query
+          required: false
+          schema: { type: string }
+        - name: existingAccount
+          in: query
+          required: false
+          schema: { type: string, enum: [yes, no] }
+      responses:
+        "200":
+          description: CSV file (UTF-8 with BOM), one row per lead in the filtered list
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid filters
   /orgs/{orgId}/lead-queue/{leadId}/actions:
     post:
       operationId: actOnLeadQueue
@@ -1567,6 +1603,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LeadQueueConflict"
+  /orgs/{orgId}/leads/export:
+    get:
+      operationId: exportLeadsCsv
+      tags: [sales]
+      summary: Export the filtered leads list as CSV (logged as an audit event)
+      parameters:
+        - $ref: "#/components/parameters/OrgId"
+        - name: status
+          in: query
+          required: false
+          schema: { type: string }
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+        - name: radarOnly
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: leadType
+          in: query
+          required: false
+          schema: { type: string, enum: [web_dev, cyber, both] }
+        - name: minScore
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 100 }
+      responses:
+        "200":
+          description: CSV file (UTF-8 with BOM), one row per lead in the filtered list
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid filters
   /orgs/{orgId}/leads:
     get:
       operationId: listLeads

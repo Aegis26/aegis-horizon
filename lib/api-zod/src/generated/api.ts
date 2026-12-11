@@ -2273,6 +2273,30 @@ export const ListLeadQueueResponse = zod.object({
 })
 
 
+/**
+ * @summary Export the filtered lead queue as CSV (logged as an audit event)
+ */
+export const ExportLeadQueueCsvParams = zod.object({
+  "orgId": zod.coerce.string()
+})
+
+export const exportLeadQueueCsvQueryStatusDefault = `queued`;
+export const exportLeadQueueCsvQueryMinScoreMin = 0;
+export const exportLeadQueueCsvQueryMinScoreMax = 100;
+
+
+
+export const ExportLeadQueueCsvQueryParams = zod.object({
+  "status": zod.enum(['queued', 'dismissed', 'assigned']).default(exportLeadQueueCsvQueryStatusDefault),
+  "leadType": zod.enum(['web_dev', 'cyber', 'both']).optional(),
+  "minScore": zod.coerce.number().int().min(exportLeadQueueCsvQueryMinScoreMin).max(exportLeadQueueCsvQueryMinScoreMax).optional(),
+  "source": zod.coerce.string().optional(),
+  "existingAccount": zod.enum(['yes', 'no']).optional()
+})
+
+export const ExportLeadQueueCsvResponse = zod.unknown()
+
+
 export const ActOnLeadQueueParams = zod.object({
   "orgId": zod.coerce.string(),
   "leadId": zod.coerce.string().uuid()
@@ -2288,6 +2312,29 @@ export const ActOnLeadQueueResponse = zod.object({
   "leadId": zod.string(),
   "status": zod.string()
 })
+
+
+/**
+ * @summary Export the filtered leads list as CSV (logged as an audit event)
+ */
+export const ExportLeadsCsvParams = zod.object({
+  "orgId": zod.coerce.string()
+})
+
+export const exportLeadsCsvQueryMinScoreMin = 0;
+export const exportLeadsCsvQueryMinScoreMax = 100;
+
+
+
+export const ExportLeadsCsvQueryParams = zod.object({
+  "status": zod.coerce.string().optional(),
+  "q": zod.coerce.string().optional(),
+  "radarOnly": zod.coerce.boolean().optional(),
+  "leadType": zod.enum(['web_dev', 'cyber', 'both']).optional(),
+  "minScore": zod.coerce.number().int().min(exportLeadsCsvQueryMinScoreMin).max(exportLeadsCsvQueryMinScoreMax).optional()
+})
+
+export const ExportLeadsCsvResponse = zod.unknown()
 
 
 /**

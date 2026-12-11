@@ -3286,6 +3286,65 @@ export const ListLeadQueueStatus = {
   assigned: 'assigned',
 } as const;
 
+export type ExportLeadQueueCsvParams = {
+status?: ExportLeadQueueCsvStatus;
+leadType?: ExportLeadQueueCsvLeadType;
+/**
+ * @minimum 0
+ * @maximum 100
+ */
+minScore?: number;
+source?: string;
+existingAccount?: ExportLeadQueueCsvExistingAccount;
+};
+
+export type ExportLeadQueueCsvStatus = typeof ExportLeadQueueCsvStatus[keyof typeof ExportLeadQueueCsvStatus];
+
+
+export const ExportLeadQueueCsvStatus = {
+  queued: 'queued',
+  dismissed: 'dismissed',
+  assigned: 'assigned',
+} as const;
+
+export type ExportLeadQueueCsvLeadType = typeof ExportLeadQueueCsvLeadType[keyof typeof ExportLeadQueueCsvLeadType];
+
+
+export const ExportLeadQueueCsvLeadType = {
+  web_dev: 'web_dev',
+  cyber: 'cyber',
+  both: 'both',
+} as const;
+
+export type ExportLeadQueueCsvExistingAccount = typeof ExportLeadQueueCsvExistingAccount[keyof typeof ExportLeadQueueCsvExistingAccount];
+
+
+export const ExportLeadQueueCsvExistingAccount = {
+  yes: 'yes',
+  no: 'no',
+} as const;
+
+export type ExportLeadsCsvParams = {
+status?: string;
+q?: string;
+radarOnly?: boolean;
+leadType?: ExportLeadsCsvLeadType;
+/**
+ * @minimum 0
+ * @maximum 100
+ */
+minScore?: number;
+};
+
+export type ExportLeadsCsvLeadType = typeof ExportLeadsCsvLeadType[keyof typeof ExportLeadsCsvLeadType];
+
+
+export const ExportLeadsCsvLeadType = {
+  web_dev: 'web_dev',
+  cyber: 'cyber',
+  both: 'both',
+} as const;
+
 export type ListLeadsParams = {
 status?: string;
 q?: string;

@@ -22,6 +22,7 @@ import {
   type Quote,
 } from "@workspace/db";
 import {
+  ExportLeadsCsvQueryParams,
   ListOpportunitiesResponse,
   CreateOpportunityBody,
   CreateOpportunityResponse,
@@ -82,6 +83,8 @@ import {
 } from "../services/crmAccess";
 import { isClosedWonOpportunity, recordCommissionForClosedWon } from "../services/commissions";
 import { effectiveMemberDisplayName } from "../lib/memberDisplayName";
+import { leadRadar, sendLeadExport } from "../services/leadExport";
+import { radarScore100 } from "../services/inboundLeads";
 import { opportunityValueError } from "../lib/opportunityValue";
 
 const router: IRouter = Router();
@@ -930,8 +933,8 @@ async function leadOut(req: Request, l: Lead) {
   };
 }
 
-router.get("/orgs/:orgId/leads", ...gate, async (req, res): Promise<void> => {
-  const { status, q } = req.query as { status?: string; q?: string };
+/** Leads the caller may see on the Leads page (org + CRM row visibility), list order. */
+async function visibleLeadRows(req: Request, status?: string, q?: string) {
   const where = [eq(leads.orgId, req.currentOrg!.id), eq(leads.isActive, true),
     sql`${leads.status} NOT IN ('queued', 'dismissed')`];
   where.push(...withCrmVisibility(req, leads.assignedToUserId, leads.createdByUserId));
@@ -947,14 +950,38 @@ router.get("/orgs/:orgId/leads", ...gate, async (req, res): Promise<void> => {
       )!,
     );
   }
-  const rows = await db
+  return db
     .select()
     .from(leads)
     .where(and(...where))
     .orderBy(desc(leads.score), desc(leads.createdAt));
+}
+
+router.get("/orgs/:orgId/leads", ...gate, async (req, res): Promise<void> => {
+  const { status, q } = req.query as { status?: string; q?: string };
+  const rows = await visibleLeadRows(req, status, q);
   res.json(
     ListLeadsResponse.parse(await Promise.all(rows.map((lead) => leadOut(req, lead)))),
   );
+});
+
+// Same rows and filters as the Leads page; registered before /leads/:leadId.
+router.get("/orgs/:orgId/leads/export", ...gate, async (req, res): Promise<void> => {
+  const parsed = ExportLeadsCsvQueryParams.omit({ radarOnly: true }).safeParse(req.query);
+  const radarOnlyRaw = req.query.radarOnly;
+  if (!parsed.success || (radarOnlyRaw !== undefined && !["true", "false"].includes(String(radarOnlyRaw)))) {
+    res.status(400).json({ error: "Invalid export filters" });
+    return;
+  }
+  const radarOnly = radarOnlyRaw === "true";
+  const { status, q, leadType, minScore } = parsed.data;
+  const rows = (await visibleLeadRows(req, status || undefined, q || undefined)).filter((lead) => {
+    const radar = leadRadar(lead);
+    return (!radarOnly || lead.source === "Lead Radar") &&
+      (!leadType || radar?.lead_type === leadType) &&
+      (!minScore || radarScore100(radar, -1) >= minScore);
+  });
+  await sendLeadExport(req, res, "leads", { status, q, radarOnly, leadType, minScore }, rows);
 });
 
 router.post("/orgs/:orgId/leads", ...gate, async (req, res): Promise<void> => {

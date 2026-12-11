@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
-import { useListLeadQueue, getListLeadQueueQueryKey } from "@workspace/api-client-react";
+import { useListLeadQueue, getListLeadQueueQueryKey, exportLeadQueueCsv } from "@workspace/api-client-react";
+import type { ExportLeadQueueCsvLeadType } from "@workspace/api-client-react";
 import type { LeadQueueItem, ListLeadQueueStatus } from "@workspace/api-client-react";
 import { useOrgStore } from "@/store/org-store";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,11 +10,12 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Inbox, RefreshCw, CloudOff, Undo2 } from "lucide-react";
+import { Inbox, RefreshCw, CloudOff, Undo2, Download } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { DISMISS_REASONS, LEAD_QUEUE_POLL_MS, LEAD_TYPE_LABELS, SCORE_FILTER_STEPS } from "@/lib/lead-queue";
 import type { DismissReason } from "@/lib/lead-queue";
 import { useLeadQueueActions } from "@/hooks/use-lead-queue-actions";
+import { useCsvExport } from "@/hooks/use-csv-export";
 
 const SELECT = "block w-full rounded border bg-background p-2 text-sm sm:w-auto";
 
@@ -53,15 +55,28 @@ export default function LeadQueue() {
 
   const { act, pendingLeadId, pending } = useLeadQueueActions(orgId);
   const filtering = type !== "all" || minScore !== "0" || source !== "all" || existing !== "all";
+  const csv = useCsvExport();
+  const exportCsv = () => csv.run(() => exportLeadQueueCsv(orgId, {
+    status,
+    ...(type !== "all" ? { leadType: type as ExportLeadQueueCsvLeadType } : {}),
+    ...(minScore !== "0" ? { minScore: Number(minScore) } : {}),
+    ...(source !== "all" ? { source } : {}),
+    ...(existing !== "all" ? { existingAccount: existing as "yes" | "no" } : {}),
+  }, { responseType: "blob" }), "lead-queue");
 
   return (
     <div>
-      <header className="px-4 py-4 sm:px-8 sm:py-6 border-b border-primary/10 flex flex-col gap-1 bg-background/50 backdrop-blur-sm sticky top-0 z-40">
+      <header className="px-4 py-4 sm:px-8 sm:py-6 border-b border-primary/10 flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between bg-background/50 backdrop-blur-sm sticky top-0 z-40">
+        <div className="flex flex-col gap-1">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-display mb-1 flex items-center gap-3">
           Lead Queue
           {data && <span data-testid="text-queued-count" className="rounded-full bg-primary/15 px-2.5 py-0.5 font-mono text-sm text-primary">{data.totalQueued}</span>}
         </h1>
         <p className="text-sm text-muted-foreground">Claim scored inbound prospects before they become customers.</p>
+        </div>
+        <Button variant="outline" className="gap-2" data-testid="button-export-csv" disabled={!orgId || csv.exporting || !data} onClick={() => void exportCsv()}>
+          <Download className="h-4 w-4" /> {csv.exporting ? "Exporting..." : "Export CSV"}
+        </Button>
       </header>
 
       <div className="p-4 sm:p-8">
